@@ -1896,6 +1896,29 @@ function wireEvents() {
   });
 }
 
+/* ================= New day ================= */
+// The app keeps running overnight (in the Dock), so "today" must move forward on
+// its own. Anything that was showing the old today switches to the new one; a
+// past day you picked on purpose stays as it is.
+let appToday = todayISO();
+
+function checkNewDay() {
+  const today = todayISO();
+  if (today === appToday) return;
+  const was = appToday;
+  appToday = today;
+  if (nutDate === was) nutDate = today;
+  if ($('#weight-date').value === was) $('#weight-date').value = today;
+  if (!editingWorkoutId && $('#wo-date').value === was) $('#wo-date').value = today;
+  renderAll();
+}
+
+function watchForNewDay() {
+  setInterval(checkNewDay, 30 * 1000);
+  window.addEventListener('focus', checkNewDay);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNewDay(); });
+}
+
 /* ================= Start ================= */
 async function init() {
   await load();
@@ -1907,6 +1930,7 @@ async function init() {
   onChange(syncKnownLevels);
   onChange(renderAll);
   renderAll();
+  watchForNewDay();
 }
 
 init();
