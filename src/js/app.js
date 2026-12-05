@@ -282,12 +282,12 @@ function renderWorkouts() {
     if (w.distance) meta.push(`${round1(w.distance)} ${units().dist}`);
     const exercises = (w.exercises || []).length
       ? `<ul>${w.exercises.map((ex) => `<li>${esc(ex.name)}${describeExercise(ex) ? ' — ' + describeExercise(ex) : ''}${ex.calories ? ` <span class="muted">· ${kcal(ex.calories)} kcal</span>` : ''}${isPR(w, ex) ? '<span class="pr-tag">PR</span>' : ''}</li>`).join('')}</ul>` : '';
-    return `<div class="workout">
+    return `<div class="workout${editingWorkoutId === w.id ? ' editing' : ''}" data-workout="${esc(w.id)}">
       <div class="workout-top">${typeIcon(w.type)}
-        <div class="grow"><div class="workout-title">${esc(w.title)}</div><div class="workout-meta">${meta.join(' · ')}</div></div>
+        <button type="button" class="grow workout-main" data-edit-workout="${esc(w.id)}" title="Edit this workout"><div class="workout-title">${esc(w.title)}</div><div class="workout-meta">${meta.join(' · ')}</div></button>
         <span class="burn-badge">${icon('flame', 13)} ${kcal(M.workoutCalories(w))} kcal</span>
-        ${(w.exercises || []).length ? `<button class="btn sm" data-repeat-workout="${esc(w.id)}" title="Log this workout again today">Do again</button>
-        <button class="btn sm" data-edit-workout="${esc(w.id)}" title="Edit this workout">Edit</button>` : ''}
+        <button class="btn sm" data-repeat-workout="${esc(w.id)}" title="Log this workout again today">Do again</button>
+        <button class="icon-btn" data-edit-workout="${esc(w.id)}" title="Edit this workout">${icon('pencil', 15)}</button>
         <button class="icon-btn del" data-del-workout="${esc(w.id)}" title="Delete">${icon('x', 15)}</button>
       </div>
       ${exercises}${w.notes ? `<p class="notes">${esc(w.notes)}</p>` : ''}
@@ -378,6 +378,19 @@ function startRoutine(id) {
   scrollToForm();
 }
 
+// A workout's exercises. Workouts logged in older versions only have a duration
+// and/or distance, so turn those into an exercise (the same one used to estimate their burn).
+function exercisesOf(w) {
+  if ((w.exercises || []).length) return w.exercises;
+  if (w.distance) return [{ name: 'Running', kind: 'distance', distance: w.distance, minutes: w.duration }];
+  if (w.duration) return [{ name: w.type === 'cardio' ? 'Circuit Training' : 'Weight Training (general)', kind: 'time', minutes: w.duration }];
+  return [];
+}
+
+function markEditingWorkout() {
+  $$('#workout-list .workout').forEach((el) => el.classList.toggle('editing', !!editingWorkoutId && el.dataset.workout === editingWorkoutId));
+}
+
 function repeatWorkout(id, edit = false) {
   const w = state.workouts.find((x) => x.id === id);
   if (!w) return;
@@ -389,7 +402,8 @@ function repeatWorkout(id, edit = false) {
     $('#wo-duration').value = w.duration ?? '';
     $('#wo-notes').value = w.notes || '';
   }
-  loadActivities(w.exercises || []);
+  loadActivities(exercisesOf(w));
+  markEditingWorkout();
   setFormContext(edit
     ? `<span class="grow">Editing your workout from <b>${fmtDate(w.date, { weekday: 'short', month: 'short', day: 'numeric' })}</b>.</span><button type="button" class="btn sm" data-clear-form>Cancel editing</button>`
     : `<span class="grow">Repeating <b>${esc(w.title)}</b> from ${relativeDay(w.date).toLowerCase()}. Change anything, then save.</span><button type="button" class="btn sm" data-clear-form>Clear</button>`);
@@ -497,6 +511,7 @@ function resetWorkoutForm() {
   $('#save-routine-btn').hidden = false;
   setFormContext('');
   renderActivityRows();
+  markEditingWorkout();
 }
 
 /* ================= Nutrition ================= */
@@ -992,9 +1007,23 @@ function wireEvents() {
     };
     if (editingWorkoutId) {
       const w = state.workouts.find((x) => x.id === editingWorkoutId);
+      if (!w) { resetWorkoutForm(); return; }
+      const before = structuredClone(w);
+      // Replace the whole entry (old-style distance/calories fields included) with the edited one.
+      for (const k of Object.keys(w)) if (k !== 'id') delete w[k];
       Object.assign(w, entry);
       resetWorkoutForm();
-      await commit('Workout updated');
+      await save();
+      const moved = entry.date !== before.date ? ` and moved it to ${relativeDay(entry.date).toLowerCase()}` : '';
+      toast(`Updated ${entry.title}${moved}`, 'check', {
+        label: 'Undo',
+        run: async () => {
+          const cur = state.workouts.find((x) => x.id === before.id);
+          if (cur) { for (const k of Object.keys(cur)) delete cur[k]; Object.assign(cur, before); }
+          await save();
+          toast('Change undone');
+        },
+      });
       return;
     }
     state.workouts.push({ id: uid(), ...entry });
