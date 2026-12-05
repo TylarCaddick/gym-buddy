@@ -1,5 +1,5 @@
 // Main process: creates the window and handles reading/writing your data file.
-const { app, BrowserWindow, ipcMain, dialog, screen, Notification, net, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, screen, Notification, net, powerMonitor, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -162,12 +162,136 @@ function checkReminders() {
   if (changed) { try { writeJSON(reminderStateFile(), sent); } catch { /* not critical */ } }
 }
 
-function startReminders() {
-  setTimeout(checkReminders, 5000);
-  setInterval(checkReminders, 60 * 1000);
-  powerMonitor.on('resume', () => setTimeout(checkReminders, 5000));
-  powerMonitor.on('unlock-screen', () => setTimeout(checkReminders, 5000));
+// Runs every minute: reminders, plus the daily backup (made once per day).
+function tick() {
+  checkReminders();
+  dailyBackup();
 }
+
+function startReminders() {
+  setTimeout(tick, 5000);
+  setInterval(tick, 60 * 1000);
+  powerMonitor.on('resume', () => setTimeout(tick, 5000));
+  powerMonitor.on('unlock-screen', () => setTimeout(tick, 5000));
+}
+
+/* ---------- Automatic daily backups ---------- */
+// Once a day, a copy of your data file is saved to a backup folder: iCloud Drive
+// (so it survives losing this Mac) if you use it, otherwise Documents. The last
+// KEEP_BACKUPS days are kept. Settings live outside your data file, so restoring
+// a backup never changes where backups go.
+const KEEP_BACKUPS = 30;
+const BACKUP_NAME = /^gym-buddy-(\d{4}-\d{2}-\d{2})\.json$/;
+const backupSettingsFile = () => path.join(app.getPath('userData'), 'backup-settings.json');
+const iCloudDir = () => path.join(app.getPath('home'), 'Library', 'Mobile Documents', 'com~apple~CloudDocs');
+const hasICloud = () => process.platform === 'darwin' && fs.existsSync(iCloudDir());
+
+function defaultBackupDir() {
+  // Test runs (GYM_BUDDY_DATA_DIR) keep their backups next to their data, never in your real folders.
+  if (process.env.GYM_BUDDY_DATA_DIR) return path.join(app.getPath('userData'), 'Backups');
+  return path.join(hasICloud() ? iCloudDir() : app.getPath('documents'), 'Gym Buddy Backups');
+}
+
+const backupSettings = () => ({ on: true, folder: null, ...readJSON(backupSettingsFile()) });
+const backupDir = () => backupSettings().folder || defaultBackupDir();
+let lastBackupError = null;
+
+function listBackups() {
+  try {
+    return fs.readdirSync(backupDir())
+      .filter((f) => BACKUP_NAME.test(f))
+      .map((file) => ({ file, date: file.match(BACKUP_NAME)[1], size: fs.statSync(path.join(backupDir(), file)).size }))
+      .sort((a, b) => b.date.localeCompare(a.date));
+  } catch {
+    return [];
+  }
+}
+
+// `force` overwrites today's backup ("Back up now"); otherwise only one is made per day.
+function backUp({ force = false } = {}) {
+  if (!fs.existsSync(dataFile())) return false; // nothing to back up yet
+  const dir = backupDir();
+  const target = path.join(dir, `gym-buddy-${localISO()}.json`);
+  if (!force && fs.existsSync(target)) return false;
+  try {
+    const data = readJSON(dataFile());
+    if (!data) throw new Error('Your data file couldn’t be read, so it wasn’t backed up.');
+    fs.mkdirSync(dir, { recursive: true });
+    writeJSON(target, data);
+    for (const old of listBackups().slice(KEEP_BACKUPS)) fs.unlinkSync(path.join(dir, old.file));
+    lastBackupError = null;
+    console.log(`[backup] ${target}`);
+    return true;
+  } catch (err) {
+    lastBackupError = err.code === 'EACCES' || err.code === 'EPERM'
+      ? 'Gym Buddy isn’t allowed to write to the backup folder. Choose another folder.'
+      : err.message || 'Backup failed.';
+    console.log(`[backup] failed: ${lastBackupError}`);
+    return false;
+  }
+}
+
+function dailyBackup() {
+  if (backupSettings().on) backUp();
+}
+
+function backupStatus() {
+  const s = backupSettings();
+  const dir = backupDir();
+  const home = app.getPath('home');
+  const label = dir === path.join(iCloudDir(), 'Gym Buddy Backups') ? 'iCloud Drive › Gym Buddy Backups'
+    : dir.startsWith(home + path.sep) ? '~' + dir.slice(home.length) : dir;
+  return { on: s.on, folder: dir, label, custom: !!s.folder, iCloud: dir.startsWith(iCloudDir()), backups: listBackups(), error: lastBackupError, keep: KEEP_BACKUPS };
+}
+
+ipcMain.handle('backup:status', () => backupStatus());
+ipcMain.handle('backup:set', (_event, on) => {
+  writeJSON(backupSettingsFile(), { ...backupSettings(), on: !!on });
+  if (on) backUp();
+  return backupStatus();
+});
+ipcMain.handle('backup:now', () => {
+  const ok = backUp({ force: true });
+  return { ok, ...backupStatus() };
+});
+ipcMain.handle('backup:choose', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const { canceled, filePaths } = await dialog.showOpenDialog(win, {
+    title: 'Choose where to keep Gym Buddy backups',
+    defaultPath: backupDir(),
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (canceled || !filePaths.length) return null;
+  writeJSON(backupSettingsFile(), { ...backupSettings(), folder: filePaths[0] });
+  backUp();
+  return backupStatus();
+});
+ipcMain.handle('backup:reset-folder', () => {
+  writeJSON(backupSettingsFile(), { ...backupSettings(), folder: null });
+  backUp();
+  return backupStatus();
+});
+ipcMain.handle('backup:read', (_event, file) => {
+  if (!BACKUP_NAME.test(String(file))) return null; // only our own backup files
+  return readJSON(path.join(backupDir(), file));
+});
+// Before restoring, keep a copy of what's there now (not counted in the 30, never deleted).
+ipcMain.handle('backup:before-restore', () => {
+  const data = readJSON(dataFile());
+  if (!data) return true;
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  try {
+    fs.mkdirSync(backupDir(), { recursive: true });
+    writeJSON(path.join(backupDir(), `before-restore-${stamp}.json`), data);
+    return true;
+  } catch {
+    return false;
+  }
+});
+ipcMain.handle('backup:show', () => {
+  fs.mkdirSync(backupDir(), { recursive: true });
+  shell.openPath(backupDir());
+});
 
 ipcMain.handle('reminder:test', () => notify('Gym Buddy reminders are on', 'This is what your daily reminders will look like.', null));
 

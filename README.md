@@ -7,6 +7,7 @@ A simple, private desktop app for tracking weight loss and workouts. Built with 
 - **Food search**: type a food like you would in Google ("chicken breast", "banana", "pizza"), pick it, choose how many servings, and calories, protein, carbs and fat are filled in. Includes ~155 common foods, including restaurant and fast-food items. Anything missing can be entered by hand, and it becomes searchable after that.
 - **Online food search and barcodes**: if a food isn't built in, choose "Search online" to look it up in [Open Food Facts](https://world.openfoodfacts.org/), a free database of millions of packaged and brand-name foods. You can also type a barcode number. Only your search text is sent, and nothing else about you leaves your computer.
 - **Daily reminders**: a notification to weigh in (default 8:00 AM) and to log food (default 8:00 PM), sent only if you haven't done it yet that day. Reminders still arrive when the window is closed, and turning on "Open at login" in Settings keeps them coming every day.
+- **Automatic backups**: a copy of your data every day to iCloud Drive (or a folder you choose), keeping the last 30 days, with one-click restore in Settings.
 - **Workout search with calorie-burn estimates**: search ~80 exercises and activities. Enter sets & reps for lifts, just distance for running/walking/cycling, or minutes for classes and sports. Calories burned are estimated from your body weight.
 - **Workout routines**: save any workout as a routine (e.g. "Push Day") and start it in one click. Weights come from your last session so you can keep progressing, and you can update the routine as it changes.
 - **My Plan**: enter your current weight, goal weight, height, age and sex to get a daily calorie target. It's a deficit if you're cutting, a surplus if you're bulking, or maintenance if you're at your goal. You also get protein/carb/fat targets, an estimated goal date, and food and fast-food picks for your goal that you can log in one click.
@@ -73,10 +74,21 @@ In a single file, `gym-data.json`, in your system's app-data folder:
 | Windows | `%APPDATA%\Gym Buddy\` |
 | Linux   | `~/.config/Gym Buddy/` |
 
+### Automatic backups
+
+Once a day, Gym Buddy saves a copy of that file to a backup folder. On a Mac with iCloud Drive, the folder is **iCloud Drive › Gym Buddy Backups**, so your data survives losing or replacing the computer. Otherwise it's **Documents/Gym Buddy Backups**. The last 30 days are kept.
+
+In **Settings → Backups** you can:
+- choose a different folder, such as Dropbox or OneDrive,
+- back up right away,
+- restore any day's backup. Your current data is saved to the backup folder first, so a restore can be undone.
+
+Each backup is a plain JSON file that **Import data** can also load.
+
 ## Project layout
 
 ```
-main.js            Electron main process: window, data file, daily and check-in reminders, online food lookup
+main.js            Electron main process: window, data file, daily backups, reminders, online food lookup
 preload.js         Safe bridge that exposes load/save/export/import to the page
 src/
   index.html       App layout (all pages)

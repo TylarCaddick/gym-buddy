@@ -24,7 +24,7 @@
     </nav>
     <div class="sidebar-foot">
       <button id="theme-toggle" class="theme-toggle" title="Switch light/dark theme"></button>
-      <p>Your data stays on this computer.</p>
+      <p>Your data stays on this computer and in your own backups.</p>
     </div>
   </aside>
 
@@ -358,9 +358,28 @@
         <button type="button" class="btn" id="rem-test"><i data-icon="check" data-size="16"></i>Send a test notification</button>
       </div>
 
-      <div class="card">
-        <h2>Backup</h2>
-        <p class="muted">Export everything to a file, or restore from one. Importing replaces all current data.</p>
+      <div class="card" id="backup-card">
+        <div class="card-head"><h2>Backups</h2><span class="muted small" id="backup-last"></span></div>
+        <label class="check"><input type="checkbox" id="backup-on" /> <span>Back up my data automatically every day</span></label>
+        <div id="backup-auto">
+          <div class="backup-folder">
+            <i data-icon="folder" data-size="16"></i>
+            <span id="backup-folder"></span>
+            <button type="button" class="link-btn" id="backup-show">Show</button>
+            <button type="button" class="link-btn" id="backup-choose">Change…</button>
+            <button type="button" class="link-btn" id="backup-reset" hidden>Use default</button>
+          </div>
+          <p class="field-hint" id="backup-hint"></p>
+          <p class="bad small" id="backup-error" hidden></p>
+          <div class="form-row">
+            <button type="button" class="btn" id="backup-now"><i data-icon="check" data-size="16"></i>Back up now</button>
+            <select id="backup-list" aria-label="Choose a backup to restore"></select>
+            <button type="button" class="btn" id="backup-restore">Restore…</button>
+          </div>
+        </div>
+        <p class="field-hint" id="backup-unavailable" hidden>Automatic backups work in the installed app.</p>
+        <h3 class="checkin-sub">Export or import a file</h3>
+        <p class="muted small">Save everything to a file you choose, or load one. Importing replaces all current data.</p>
         <div class="form-row">
           <button id="export-btn" class="btn"><i data-icon="download" data-size="16"></i>Export data</button>
           <button id="import-btn" class="btn"><i data-icon="upload" data-size="16"></i>Import data</button>

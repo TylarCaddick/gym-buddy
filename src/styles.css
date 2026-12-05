@@ -609,3 +609,12 @@ label.check input:disabled + span { opacity: .55; }
 .checkin-sub { font-size: 13px; margin: 16px 0 6px; color: var(--muted); }
 .checkin-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .checkin-history li { display: grid; grid-template-columns: 70px 120px 1fr; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+
+/* Backups */
+#backup-card > .check { margin: 4px 0 10px; }
+.backup-folder { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+.backup-folder .icon { color: var(--muted); flex-shrink: 0; }
+.backup-folder #backup-folder { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+#backup-auto .form-row { align-items: center; margin-top: 8px; }
+#backup-list { width: auto; min-width: 200px; flex: 0 1 260px; }
+#backup-auto[hidden] { display: none; }

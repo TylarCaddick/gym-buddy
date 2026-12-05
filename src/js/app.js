@@ -959,6 +959,7 @@ function fillSettings() {
   renderHeightInputs();
   updateSettingHints();
   fillReminders();
+  fillBackups();
 }
 
 async function fillReminders() {
@@ -976,6 +977,48 @@ async function fillReminders() {
   $('#login-on').checked = login.on;
   $('#login-on').disabled = !login.supported;
   $('#login-hint').hidden = login.supported;
+}
+
+/* ---------- Backups ---------- */
+let backupState = null;
+
+async function fillBackups(status) {
+  const st = status || (await window.api.backupStatus?.());
+  backupState = st || null;
+  $('#backup-unavailable').hidden = !!st;
+  $('#backup-on').disabled = !st;
+  if (!st) { $('#backup-auto').hidden = true; $('#backup-on').checked = false; $('#backup-last').textContent = ''; return; }
+  $('#backup-on').checked = st.on;
+  $('#backup-auto').hidden = !st.on;
+  $('#backup-folder').textContent = st.label;
+  $('#backup-reset').hidden = !st.custom;
+  $('#backup-hint').textContent = st.iCloud
+    ? `Saved to iCloud Drive, so your data is safe even if something happens to this Mac. The last ${st.keep} days are kept.`
+    : `The last ${st.keep} days are kept. Pick a folder in iCloud Drive, Dropbox or OneDrive to keep a copy off this computer.`;
+  $('#backup-error').hidden = !st.error;
+  $('#backup-error').textContent = st.error ? `Last backup failed: ${st.error}` : '';
+  const last = st.backups[0];
+  $('#backup-last').textContent = last ? `Last backup: ${relativeDay(last.date).toLowerCase()}` : 'No backups yet';
+  const fmtSize = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+  $('#backup-list').innerHTML = st.backups.length
+    ? st.backups.map((b) => `<option value="${esc(b.file)}">${esc(fmtDate(b.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }))} (${fmtSize(b.size)})</option>`).join('')
+    : '<option value="">No backups yet</option>';
+  $('#backup-list').disabled = $('#backup-restore').disabled = !st.backups.length;
+}
+
+// Check that a file looks like Gym Buddy data, then replace everything with it.
+async function restoreData(data, label) {
+  if (!data || !Array.isArray(data.weights) || !Array.isArray(data.workouts)) {
+    alert("That file doesn't look like a Gym Buddy backup.");
+    return;
+  }
+  const n = (c, word) => `${c} ${word}${c === 1 ? '' : 's'}`;
+  const counts = `${n(data.weights.length, 'weigh-in')}, ${n(data.workouts.length, 'workout')} and ${n((data.meals || []).length, 'food')}`;
+  if (!confirm(`Replace all current data with ${label}?\n\nIt has ${counts}. A copy of your current data is saved to the backup folder first.`)) return;
+  await window.api.saveBeforeRestore?.();
+  replaceState(data);
+  fillSettings();
+  await commit('Data restored');
 }
 
 async function saveReminders() {
@@ -1828,15 +1871,28 @@ function wireEvents() {
   });
   $('#import-btn').addEventListener('click', async () => {
     const data = await window.api.importData();
-    if (!data) return;
-    if (!Array.isArray(data.weights) || !Array.isArray(data.workouts)) {
-      alert("That file doesn't look like a Gym Buddy backup.");
-      return;
-    }
-    if (!confirm('Replace all current data with this backup?')) return;
-    replaceState(data);
-    fillSettings();
-    await commit('Data imported');
+    if (data) await restoreData(data, 'this file');
+  });
+  $('#backup-on').addEventListener('change', async (e) => {
+    await fillBackups(await window.api.setBackup(e.target.checked));
+    toast(e.target.checked ? 'Daily backups turned on' : 'Daily backups turned off', 'check');
+  });
+  $('#backup-now').addEventListener('click', async () => {
+    const res = await window.api.backupNow();
+    await fillBackups(res);
+    toast(res.ok ? 'Backed up' : 'Backup failed. See the message in Settings.', res.ok ? 'check' : 'x');
+  });
+  $('#backup-choose').addEventListener('click', async () => {
+    const st = await window.api.chooseBackupFolder();
+    if (st) { await fillBackups(st); toast('Backup folder changed', 'check'); }
+  });
+  $('#backup-reset').addEventListener('click', async () => { await fillBackups(await window.api.resetBackupFolder()); toast('Using the default backup folder', 'check'); });
+  $('#backup-show').addEventListener('click', () => window.api.showBackups());
+  $('#backup-restore').addEventListener('click', async () => {
+    const file = $('#backup-list').value;
+    if (!file) return;
+    const data = await window.api.readBackup(file);
+    await restoreData(data, `the backup from ${$('#backup-list').selectedOptions[0].textContent.replace(/ \(.*\)$/, '')}`);
   });
 }
 

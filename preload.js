@@ -13,6 +13,15 @@ contextBridge.exposeInMainWorld('api', {
   testReminder: () => ipcRenderer.invoke('reminder:test'),
   getLoginItem: () => ipcRenderer.invoke('login:get'),
   setLoginItem: (on) => ipcRenderer.invoke('login:set', on),
+  // Automatic daily backups.
+  backupStatus: () => ipcRenderer.invoke('backup:status'),
+  setBackup: (on) => ipcRenderer.invoke('backup:set', on),
+  backupNow: () => ipcRenderer.invoke('backup:now'),
+  chooseBackupFolder: () => ipcRenderer.invoke('backup:choose'),
+  resetBackupFolder: () => ipcRenderer.invoke('backup:reset-folder'),
+  readBackup: (file) => ipcRenderer.invoke('backup:read', file),
+  saveBeforeRestore: () => ipcRenderer.invoke('backup:before-restore'),
+  showBackups: () => ipcRenderer.invoke('backup:show'),
   // Clicking a reminder opens the page it's about.
   onGoto: (fn) => ipcRenderer.on('goto', (_e, view) => fn(view)),
 });
