@@ -293,6 +293,14 @@ textarea { resize: vertical; }
 .meal-list li { display: flex; align-items: center; gap: 12px; padding: 10px 4px; border-bottom: 1px solid var(--border); }
 .meal-list li:last-child { border-bottom: 0; }
 .meal-list .name { flex: 1; font-weight: 500; }
+.meal-list .meal-main {
+  flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0;
+  padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.meal-list .meal-main .vals { text-align: right; }
+.meal-list li { border-radius: 8px; transition: background .15s; }
+.meal-list li:hover { background: var(--panel-2); }
+.meal-list li.editing { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .meal-list .vals { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
 .mini-stats { display: grid; gap: 12px; }
 .mini-stat { padding: 14px 16px; border-radius: 12px; background: var(--panel-2); }

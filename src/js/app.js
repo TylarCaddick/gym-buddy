@@ -541,31 +541,43 @@ function setupFoodSearch() {
 function renderPickedFood() {
   const box = $('#food-picked');
   box.hidden = !pickedFood;
+  $$('#meal-list li').forEach((li) => li.classList.toggle('editing', !!pickedFood?.editingId && li.dataset.meal === pickedFood.editingId));
   if (!pickedFood) return;
   const f = pickedFood;
+  const editing = !!f.editingId;
+  const actionBtn = `<button type="button" class="btn primary" data-fp-add>${editing ? 'Save changes' : `${icon('plus', 16)}Add`}</button>`;
+  const dateField = editing ? `<label>Day <input type="date" id="fp-date" value="${esc(f.date)}" max="${todayISO()}" /></label>` : '';
+  const cancel = `<button type="button" class="icon-btn" data-fp-cancel title="Cancel">${icon('x', 15)}</button>`;
+
   if (f.custom) {
-    box.innerHTML = `<div class="fp-head"><div class="fp-title">Add a food manually</div><button type="button" class="icon-btn" data-fp-cancel title="Cancel">${icon('x', 15)}</button></div>
+    const v = (x) => (x == null ? '' : Math.round(x * 10) / 10);
+    const pre = f.prefill || {};
+    box.innerHTML = `<div class="fp-head"><div class="fp-title">${editing ? `Edit ${esc(f.name)}` : 'Add a food manually'}</div>${cancel}</div>
       <div class="fp-row">
         <label>Name <input type="text" class="wide" id="fp-name" value="${esc(f.name)}" /></label>
-        <label>Calories <input type="number" min="0" id="fp-cal" placeholder="350" /></label>
-        <label>Protein (g) <input type="number" min="0" id="fp-pro" placeholder="optional" /></label>
-        <label>Carbs (g) <input type="number" min="0" id="fp-carb" placeholder="optional" /></label>
-        <label>Fat (g) <input type="number" min="0" id="fp-fat" placeholder="optional" /></label>
-        <button type="button" class="btn primary" data-fp-add>${icon('plus', 16)}Add</button>
+        <label>Calories <input type="number" min="0" step="any" id="fp-cal" placeholder="350" value="${v(pre.calories)}" /></label>
+        <label>Protein (g) <input type="number" min="0" step="any" id="fp-pro" placeholder="optional" value="${v(pre.protein)}" /></label>
+        <label>Carbs (g) <input type="number" min="0" step="any" id="fp-carb" placeholder="optional" value="${v(pre.carbs)}" /></label>
+        <label>Fat (g) <input type="number" min="0" step="any" id="fp-fat" placeholder="optional" value="${v(pre.fat)}" /></label>
+        ${dateField}
+        ${actionBtn}
       </div>`;
     $('#fp-cal').focus();
+    $('#fp-cal').select();
     return;
   }
   box.innerHTML = `<div class="fp-head">
-      <div><div class="fp-title">${esc(f.name)}</div><div class="muted small">1 serving = ${esc(f.serving)}</div></div>
-      <button type="button" class="icon-btn" data-fp-cancel title="Cancel">${icon('x', 15)}</button></div>
+      <div><div class="fp-title">${editing ? 'Edit ' : ''}${esc(f.name)}</div><div class="muted small">1 serving = ${esc(f.serving)}</div></div>
+      ${cancel}</div>
     <div class="fp-row">
       <div class="field"><span class="field-label">Servings</span>
-        <span class="stepper"><button type="button" data-step="-0.5" aria-label="Fewer servings">−</button><input type="number" id="fp-servings" aria-label="Servings" min="0.25" step="0.25" value="${f.servings}" /><button type="button" data-step="0.5" aria-label="More servings">+</button></span>
+        <span class="stepper"><button type="button" data-step="-0.5" aria-label="Fewer servings">−</button><input type="number" id="fp-servings" aria-label="Servings" min="0.25" step="any" value="${f.servings}" /><button type="button" data-step="0.5" aria-label="More servings">+</button></span>
       </div>
       <div class="macro-pills" id="fp-macros"></div>
-      <button type="button" class="btn primary" data-fp-add>${icon('plus', 16)}Add</button>
-    </div>`;
+      ${dateField}
+      ${actionBtn}
+    </div>
+    ${editing ? '<button type="button" class="link-btn small" data-fp-manual>Change calories &amp; macros by hand</button>' : ''}`;
   updatePickedMacros();
   $('#fp-servings').select();
 }
@@ -580,6 +592,33 @@ function updatePickedMacros() {
     + pill('Protein', f.protein * s) + (f.carbs != null ? pill('Carbs', f.carbs * s) : '') + (f.fat != null ? pill('Fat', f.fat * s) : '');
 }
 
+// Open a logged food in the panel above the list so you can change it.
+function startEditMeal(id) {
+  const m = state.meals.find((x) => x.id === id);
+  if (!m) return;
+  const s = m.servings || 1;
+  const per = (v) => (v == null ? null : v / s);
+  pickedFood = {
+    editingId: m.id, date: m.date, name: m.name, serving: m.serving, servings: s,
+    kcal: m.calories / s, protein: per(m.protein) ?? 0, carbs: per(m.carbs), fat: per(m.fat),
+    // Foods entered by hand in older versions have no serving info: edit their numbers directly.
+    custom: !m.serving,
+    prefill: { calories: m.calories, protein: m.protein, carbs: m.carbs, fat: m.fat },
+  };
+  renderPickedFood();
+  $('#food-picked').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+// Switch an edit from "servings" to typing the numbers in directly.
+function switchToManualEdit() {
+  const f = pickedFood;
+  const s = f.servings || 1;
+  const r = (v) => (v == null ? null : v * s);
+  f.prefill = { calories: f.kcal * s, protein: r(f.protein), carbs: r(f.carbs), fat: r(f.fat) };
+  f.custom = true;
+  renderPickedFood();
+}
+
 async function addPickedFood() {
   const f = pickedFood;
   if (!f) return;
@@ -588,13 +627,33 @@ async function addPickedFood() {
     const name = $('#fp-name').value.trim();
     const calories = num($('#fp-cal').value);
     if (!name || calories == null) return toast('Enter a name and calories', 'x');
-    meal = { name, serving: '1 serving', servings: 1, calories, protein: num($('#fp-pro').value), carbs: num($('#fp-carb').value), fat: num($('#fp-fat').value) };
+    // When editing a serving-based food by hand, keep a description of how much it was.
+    const serving = f.editingId && f.serving ? (f.servings && f.servings !== 1 ? `${fmtNum(f.servings, 2)} × ${f.serving}` : f.serving) : '1 serving';
+    meal = { name, serving, servings: 1, calories: Math.round(calories), protein: num($('#fp-pro').value), carbs: num($('#fp-carb').value), fat: num($('#fp-fat').value) };
   } else {
     const s = f.servings;
     if (!s) return toast('Enter how many servings', 'x');
     const r = (v) => (v == null ? null : Math.round(v * s * 10) / 10);
     meal = { name: f.name, serving: f.serving, servings: s, calories: Math.round(f.kcal * s), protein: r(f.protein), carbs: r(f.carbs), fat: r(f.fat) };
   }
+
+  if (f.editingId) {
+    const existing = state.meals.find((m) => m.id === f.editingId);
+    if (!existing) { pickedFood = null; renderPickedFood(); return; }
+    const before = { ...existing };
+    const date = $('#fp-date')?.value || existing.date;
+    Object.assign(existing, meal, { date });
+    pickedFood = null;
+    renderPickedFood();
+    await save();
+    const moved = date !== before.date ? ` and moved it to ${relativeDay(date).toLowerCase()}` : '';
+    toast(`Updated ${meal.name}${moved}`, 'check', {
+      label: 'Undo',
+      run: async () => { const m = state.meals.find((x) => x.id === before.id); if (m) Object.assign(m, before); await save(); toast('Change undone'); },
+    });
+    return;
+  }
+
   state.meals.push({ id: uid(), date: nutDate, ...meal });
   pickedFood = null;
   renderPickedFood();
@@ -624,9 +683,12 @@ function renderNutrition() {
   $('#meal-list').innerHTML = meals.map((m) => {
     const amount = m.serving ? `${m.servings && m.servings !== 1 ? `${fmtNum(m.servings, 2)} × ` : ''}${esc(m.serving)}` : '';
     const macros = [m.protein != null ? `${fmtNum(m.protein)}g P` : '', m.carbs != null ? `${fmtNum(m.carbs)}g C` : '', m.fat != null ? `${fmtNum(m.fat)}g F` : ''].filter(Boolean).join(' · ');
-    return `<li>
-      <span class="name">${esc(m.name)}${amount ? `<div class="muted small">${amount}</div>` : ''}</span>
-      <span class="vals"><b>${kcal(m.calories)}</b> kcal${macros ? `<div class="small">${macros}</div>` : ''}</span>
+    return `<li data-meal="${esc(m.id)}" class="${pickedFood?.editingId === m.id ? 'editing' : ''}">
+      <button type="button" class="meal-main" data-edit-meal="${esc(m.id)}" title="Edit">
+        <span class="name">${esc(m.name)}${amount ? `<div class="muted small">${amount}</div>` : ''}</span>
+        <span class="vals"><b>${kcal(m.calories)}</b> kcal${macros ? `<div class="small">${macros}</div>` : ''}</span>
+      </button>
+      <button class="icon-btn" data-edit-meal="${esc(m.id)}" title="Edit">${icon('pencil', 15)}</button>
       <button class="icon-btn del" data-del-meal="${esc(m.id)}" title="Delete">${icon('x', 15)}</button>
     </li>`;
   }).join('');
@@ -992,6 +1054,7 @@ function wireEvents() {
   $('#food-picked').addEventListener('input', (e) => { if (e.target.id === 'fp-servings') updatePickedMacros(); });
   $('#food-picked').addEventListener('click', (e) => {
     if (e.target.closest('[data-fp-cancel]')) { pickedFood = null; renderPickedFood(); return; }
+    if (e.target.closest('[data-fp-manual]')) { switchToManualEdit(); return; }
     if (e.target.closest('[data-fp-add]')) { addPickedFood(); return; }
     const step = e.target.closest('[data-step]')?.dataset.step;
     if (step) {
@@ -1013,8 +1076,12 @@ function wireEvents() {
     await commit(`Added ${f.name}`);
   });
   $('#meal-list').addEventListener('click', async (e) => {
+    const editId = e.target.closest('[data-edit-meal]')?.dataset.editMeal;
+    if (editId) return startEditMeal(editId);
     const id = e.target.closest('[data-del-meal]')?.dataset.delMeal;
-    if (id) await removeWithUndo('meals', id, 'Food');
+    if (!id) return;
+    if (pickedFood?.editingId === id) { pickedFood = null; renderPickedFood(); }
+    await removeWithUndo('meals', id, 'Food');
   });
   $('#copy-prev').addEventListener('click', async () => {
     const prev = state.meals.filter((m) => m.date === addDays(nutDate, -1));
