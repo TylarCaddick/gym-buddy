@@ -18,7 +18,7 @@ A simple, private desktop app for tracking weight loss and workouts. Built with 
 You need [Node.js](https://nodejs.org/) 20 or newer.
 
 ```bash
-git clone https://github.com/<your-username>/gym-buddy.git
+git clone https://github.com/TylarCaddick/gym-buddy.git
 cd gym-buddy
 npm install
 npm start
