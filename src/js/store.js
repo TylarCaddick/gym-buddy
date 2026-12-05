@@ -24,6 +24,8 @@ export const DEFAULT_STATE = {
   workouts: [],
   // meals: { id, date, name, serving, servings, calories, protein, carbs, fat }
   meals: [],
+  // routines: { id, name, exercises: [{ name, kind, sets, reps, weight, distance, minutes }] }
+  routines: [],
 };
 
 export let state = structuredClone(DEFAULT_STATE);
@@ -40,6 +42,7 @@ export function normalize(data) {
     weights: arr(d.weights),
     workouts: arr(d.workouts),
     meals: arr(d.meals),
+    routines: arr(d.routines),
   };
 }
 
@@ -55,7 +58,8 @@ export function replaceState(data) {
 // Save to disk, then tell every view to re-render.
 export async function save() {
   await window.api.save(state);
-  listeners.forEach((fn) => fn());
+  // A drawing error in one view must never stop the save (or what comes after it).
+  listeners.forEach((fn) => { try { fn(); } catch (err) { console.error('Render failed:', err); } });
 }
 
 export const units = () => {
@@ -80,5 +84,6 @@ export function convertUnits(to) {
     wo.distance = dist(wo.distance);
     (wo.exercises || []).forEach((ex) => { ex.weight = w(ex.weight); ex.distance = dist(ex.distance); });
   });
+  state.routines.forEach((r) => r.exercises.forEach((ex) => { ex.weight = w(ex.weight); ex.distance = dist(ex.distance); }));
   p.units = to;
 }

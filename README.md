@@ -6,6 +6,10 @@ A simple, private desktop app for tracking weight loss and workouts. Built with 
 
 - **Food search**: type a food like you would in Google ("chicken breast", "banana", "pizza"), pick it, choose how many servings, and calories, protein, carbs and fat are filled in. Includes ~140 common foods, including restaurant and fast-food items. Anything missing can be entered by hand, and it becomes searchable after that.
 - **Workout search with calorie-burn estimates**: search ~80 exercises and activities. Enter sets & reps for lifts, just distance for running/walking/cycling, or minutes for classes and sports. Calories burned are estimated from your body weight.
+- **Workout routines**: save any workout as a routine (e.g. "Push Day") and start it in one click. Weights come from your last session so you can keep progressing, and you can update the routine as it changes.
+- **Do again / Edit**: repeat any past workout, or fix a mistake in one
+- **Undo**: deleting a weigh-in, workout, food or routine can be undone for a few seconds
+- **Copy yesterday's foods** in one click
 - **Dashboard**: current weight, BMI, total lost, weekly rate, projected goal date, goal progress, and today's calories eaten, burned and protein
 - **Weight**: daily weigh-ins with an interactive trend chart, 7-day moving average, and goal line
 - **Body metrics**: BMI with a visual scale, healthy weight range, resting burn (BMR), total daily burn (TDEE), a suggested calorie target for your chosen pace, and an estimated body-fat percentage
@@ -77,7 +81,7 @@ Ideas, bug reports and pull requests are welcome.
 2. Make your change and test it with `npm start`
 3. Open a pull request describing what you changed
 
-Some ideas for next features: more foods and exercises (PRs to the database files are an easy first contribution!), workout templates/routines, a rest timer, barcode lookup, and packaged installers.
+Some ideas for next features: more foods and exercises (PRs to the database files are an easy first contribution!), barcode lookup, editing logged foods, and packaged installers.
 
 ## License
 

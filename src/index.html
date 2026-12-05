@@ -123,8 +123,15 @@
     <section id="view-workouts" class="view">
       <header class="view-head"><div><h1>Workouts</h1><p class="muted" id="workout-sub"></p></div></header>
 
+      <div class="card">
+        <div class="card-head"><h2><i data-icon="calendar" data-size="16"></i> Routines</h2><span class="muted small">Saved workouts you can start in one click</span></div>
+        <div id="routine-list" class="routine-grid"></div>
+        <div id="routine-empty" class="empty">No routines yet. Build a workout below, then click “Save as routine” to reuse it.</div>
+      </div>
+
       <form id="workout-form" class="card">
-        <h2>Log a workout</h2>
+        <h2 id="wo-form-title">Log a workout</h2>
+        <div id="form-context" class="form-context" hidden></div>
         <div class="form-row">
           <label>Date <input type="date" id="wo-date" required /></label>
           <label class="grow">Title (optional) <input type="text" id="wo-title" placeholder="e.g. Push day, Morning run" /></label>
@@ -142,7 +149,15 @@
         <div id="burn-total" class="burn-total" hidden></div>
 
         <label class="block">Notes <textarea id="wo-notes" rows="2" placeholder="How did it feel?"></textarea></label>
-        <button type="submit" class="btn primary">Save workout</button>
+        <div class="form-actions">
+          <button type="submit" class="btn primary" id="wo-submit">Save workout</button>
+          <button type="button" class="btn" id="save-routine-btn"><i data-icon="plus" data-size="16"></i>Save as routine</button>
+          <div id="routine-name-row" class="routine-name-row" hidden>
+            <input type="text" id="routine-name" placeholder="Routine name, e.g. Push Day" aria-label="Routine name" />
+            <button type="button" class="btn primary" id="routine-name-save">Save routine</button>
+            <button type="button" class="icon-btn" id="routine-name-cancel" title="Cancel"><i data-icon="x" data-size="15"></i></button>
+          </div>
+        </div>
       </form>
 
       <div class="grid-2">
@@ -175,7 +190,7 @@
 
       <div class="grid-main">
         <div class="card">
-          <h2 id="nut-day-title">Today</h2>
+          <div class="card-head"><h2 id="nut-day-title">Today</h2><button type="button" class="btn sm" id="copy-prev" hidden></button></div>
           <div class="macro" id="macro-cal"></div>
           <div class="macro" id="macro-pro"></div>
 
@@ -253,7 +268,7 @@
           <label><span>Goal weight (<span class="u-weight">lb</span>)</span> <input type="number" id="set-goal" step="0.1" min="1" /></label>
           <label>Workouts per week <input type="number" id="set-weekly" min="1" max="14" step="1" /></label>
           <span></span>
-          <label>Daily calorie target <input type="number" id="set-cal" min="500" step="10" placeholder="e.g. 2000" />
+          <label>Daily calorie target <input type="number" id="set-cal" min="500" step="1" placeholder="e.g. 2000" />
             <span class="field-hint" id="cal-hint"></span>
           </label>
           <label>Daily protein target (g) <input type="number" id="set-pro" min="0" step="1" placeholder="e.g. 150" />

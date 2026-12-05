@@ -117,6 +117,7 @@ export function lineChart(canvas, opts) {
 
   function draw() {
     const { ctx, w, h } = setup(canvas);
+    if (w < 80 || h < 60) return; // not visible / too small to draw
     const c = canvas._chart;
     const yFmt = opts.yFmt || ((v) => v);
     const allPts = opts.series.flatMap((s) => s.points);
@@ -208,6 +209,7 @@ export function barChart(canvas, opts) {
 
   function draw() {
     const { ctx, w, h } = setup(canvas);
+    if (w < 80 || h < 60) return; // not visible / too small to draw
     const c = canvas._chart;
     const vals = bars.map((b) => b.v || 0).concat((opts.hLines || []).map((l) => l.v).filter((v) => v != null));
     const ticks = niceTicks(0, Math.max(...vals) * 1.1);
@@ -216,8 +218,8 @@ export function barChart(canvas, opts) {
     const y = (v) => T + ((max - v) / max) * (h - T - B);
     drawGrid(ctx, ticks, y, L, R, w, (v) => v.toLocaleString());
 
-    const slot = (w - L - R) / bars.length;
-    const bw = Math.min(34, slot * 0.62);
+    const slot = Math.max(0, w - L - R) / bars.length;
+    const bw = Math.max(1, Math.min(34, slot * 0.62));
     c.hitXs = bars.map((_, i) => L + slot * i + slot / 2);
 
     bars.forEach((b, i) => {
@@ -227,7 +229,7 @@ export function barChart(canvas, opts) {
         ctx.fillRect(cx - slot / 2, T, slot, h - T - B);
       }
       if (b.v) {
-        const top = y(b.v), r = Math.min(6, bw / 2);
+        const top = y(b.v), r = Math.max(0, Math.min(6, bw / 2, (h - B - top) / 2));
         ctx.fillStyle = cssVar(b.color || '--accent');
         ctx.beginPath();
         ctx.roundRect(cx - bw / 2, top, bw, h - B - top, [r, r, 0, 0]);

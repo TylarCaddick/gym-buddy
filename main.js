@@ -1,5 +1,5 @@
 // Main process: creates the window and handles reading/writing your data file.
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -52,10 +52,38 @@ ipcMain.handle('data:import', async (event) => {
   return readJSON(filePaths[0]);
 });
 
+// Remember the window's size and position between launches.
+const windowStateFile = () => path.join(app.getPath('userData'), 'window-state.json');
+
+function loadWindowState() {
+  const s = readJSON(windowStateFile());
+  if (!s || !s.width || !s.height) return { width: 1150, height: 780 };
+  // Only reuse the position if it's still on a connected screen.
+  const visible = s.x != null && screen.getAllDisplays().some(({ workArea: a }) =>
+    s.x < a.x + a.width - 100 && s.x + s.width > a.x + 100 && s.y >= a.y - 10 && s.y < a.y + a.height - 100);
+  return visible ? s : { width: s.width, height: s.height };
+}
+
+function trackWindowState(win) {
+  let timer;
+  const store = () => {
+    if (win.isDestroyed() || win.isMinimized()) return;
+    const state = { ...win.getNormalBounds(), maximized: win.isMaximized() };
+    try { writeJSON(windowStateFile(), state); } catch { /* not critical */ }
+  };
+  const later = () => { clearTimeout(timer); timer = setTimeout(store, 400); };
+  win.on('resize', later);
+  win.on('move', later);
+  win.on('close', store);
+}
+
 function createWindow() {
+  const saved = loadWindowState();
   const win = new BrowserWindow({
-    width: 1150,
-    height: 780,
+    x: saved.x,
+    y: saved.y,
+    width: saved.width,
+    height: saved.height,
     minWidth: 860,
     minHeight: 600,
     title: 'Gym Buddy',
@@ -67,10 +95,21 @@ function createWindow() {
       sandbox: true,
     },
   });
+  if (saved.maximized) win.maximize();
+  trackWindowState(win);
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
 }
 
+// Only allow one copy of the app, so two windows can't overwrite each other's data.
+const isFirstInstance = app.requestSingleInstanceLock();
+if (!isFirstInstance) app.quit();
+app.on('second-instance', () => {
+  const [win] = BrowserWindow.getAllWindows();
+  if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+});
+
 app.whenReady().then(() => {
+  if (!isFirstInstance) return;
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

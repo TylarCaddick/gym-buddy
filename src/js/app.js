@@ -14,15 +14,19 @@ let nutDate = todayISO();
 let weightRange = 90;
 let activities = [];   // exercises in the workout currently being logged
 let pickedFood = null; // food chosen in the nutrition search
+let editingWorkoutId = null; // set while editing a past workout
+let activeRoutineId = null;  // set when the form was started from a routine
 
 /* ================= Helpers ================= */
-function toast(msg, ico = 'check') {
+// Small message in the corner. `action` adds a button, e.g. { label: 'Undo', run: fn }.
+function toast(msg, ico = 'check', action = null) {
   const t = $('#toast');
-  t.innerHTML = `${icon(ico, 16)}<span>${esc(msg)}</span>`;
+  t.innerHTML = `${icon(ico, 16)}<span>${esc(msg)}</span>${action ? `<button type="button" class="toast-action">${esc(action.label)}</button>` : ''}`;
+  if (action) $('.toast-action', t).addEventListener('click', () => { t.hidden = true; action.run(); }, { once: true });
   t.hidden = false;
   t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => (t.hidden = true), 2400);
+  toast.timer = setTimeout(() => (t.hidden = true), action ? 6000 : 2400);
 }
 
 const earnedIds = () => new Set(I.achievements().filter((a) => a.earned).map((a) => a.id));
@@ -34,6 +38,18 @@ async function commit(msg) {
   const fresh = I.achievements().filter((a) => a.earned && !before.has(a.id));
   if (fresh.length) toast(`Achievement unlocked: ${fresh.map((a) => a.title).join(', ')}`, 'trophy');
   else if (msg) toast(msg);
+}
+
+// Delete an item, with a few seconds to undo instead of an "are you sure?" pop-up.
+async function removeWithUndo(key, id, label) {
+  const idx = state[key].findIndex((x) => x.id === id);
+  if (idx < 0) return;
+  const [item] = state[key].splice(idx, 1);
+  await save();
+  toast(`${label} deleted`, 'x', {
+    label: 'Undo',
+    run: async () => { state[key].splice(Math.min(idx, state[key].length), 0, item); await save(); toast('Restored'); },
+  });
 }
 
 const W = (v, digits = 1) => (v == null ? '–' : `${fmtNum(round1(v), digits)} <small>${units().weight}</small>`);
@@ -270,6 +286,8 @@ function renderWorkouts() {
       <div class="workout-top">${typeIcon(w.type)}
         <div class="grow"><div class="workout-title">${esc(w.title)}</div><div class="workout-meta">${meta.join(' · ')}</div></div>
         <span class="burn-badge">${icon('flame', 13)} ${kcal(M.workoutCalories(w))} kcal</span>
+        ${(w.exercises || []).length ? `<button class="btn sm" data-repeat-workout="${esc(w.id)}" title="Log this workout again today">Do again</button>
+        <button class="btn sm" data-edit-workout="${esc(w.id)}" title="Edit this workout">Edit</button>` : ''}
         <button class="icon-btn del" data-del-workout="${esc(w.id)}" title="Delete">${icon('x', 15)}</button>
       </div>
       ${exercises}${w.notes ? `<p class="notes">${esc(w.notes)}</p>` : ''}
@@ -283,7 +301,113 @@ function renderWorkouts() {
     <td class="muted">${fmtShort(pr.date)}</td>
   </tr>`).join('');
 
+  renderRoutines();
   renderActivityRows();
+}
+
+/* ----- Routines ----- */
+function renderRoutines() {
+  const list = [...state.routines].sort((a, b) => a.name.localeCompare(b.name));
+  $('#routine-empty').hidden = list.length > 0;
+  $('#routine-list').innerHTML = list.map((r) => {
+    const est = sum(r.exercises.map((ex) => M.activityCalories(ex, todayISO())));
+    const names = r.exercises.map((ex) => esc(ex.name));
+    return `<div class="routine">
+      <div class="routine-top"><span class="routine-name">${esc(r.name)}</span>
+        <button class="icon-btn del" data-del-routine="${esc(r.id)}" title="Delete routine">${icon('x', 15)}</button></div>
+      <div class="routine-ex">${names.slice(0, 5).join(' · ')}${names.length > 5 ? ` · +${names.length - 5} more` : ''}</div>
+      <div class="routine-foot">
+        <span class="muted small">${r.exercises.length} exercise${r.exercises.length === 1 ? '' : 's'} · ~${kcal(est)} kcal</span>
+        <button class="btn primary sm" data-start-routine="${esc(r.id)}">Start</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// Exercises in the form, in the shape we store them.
+function currentExercises() {
+  updateBurns();
+  return activities.map((a) => {
+    const ex = { name: a.name, kind: a.kind, calories: Math.round(a.calories || 0) };
+    if (a.kind === 'strength') Object.assign(ex, { sets: a.sets, reps: a.reps, weight: a.weight });
+    if (a.kind === 'distance') Object.assign(ex, { distance: a.distance, minutes: a.minutes });
+    if (a.kind === 'time') Object.assign(ex, { minutes: a.minutes });
+    return ex;
+  });
+}
+
+// Fill the form's exercise list. With useLastTime, weights come from the last time
+// you did each exercise (so routines keep up with your progress).
+function loadActivities(exercises, { useLastTime = false } = {}) {
+  activities = exercises.map((ex) => {
+    const def = findExercise(ex.name);
+    const kind = ex.kind || def?.kind || 'strength';
+    const last = I.lastTimeFor(ex.name);
+    const a = { key: uid(), name: ex.name, kind, group: def?.group || 'Custom', last };
+    const r2 = (v) => (v == null ? null : Math.round(v * 100) / 100);
+    if (kind === 'strength') Object.assign(a, { sets: ex.sets, reps: ex.reps, weight: r2(useLastTime && last?.weight != null ? last.weight : ex.weight) });
+    if (kind === 'distance') Object.assign(a, { distance: r2(ex.distance), minutes: ex.minutes });
+    if (kind === 'time') Object.assign(a, { minutes: ex.minutes });
+    return a;
+  });
+  renderActivityRows();
+}
+
+function setFormContext(html) {
+  const el = $('#form-context');
+  el.hidden = !html;
+  el.innerHTML = html || '';
+  $('#wo-form-title').textContent = editingWorkoutId ? 'Edit workout' : 'Log a workout';
+  $('#wo-submit').textContent = editingWorkoutId ? 'Update workout' : 'Save workout';
+}
+
+function scrollToForm() {
+  $('#workout-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function startRoutine(id) {
+  const r = state.routines.find((x) => x.id === id);
+  if (!r) return;
+  resetWorkoutForm();
+  activeRoutineId = r.id;
+  $('#wo-title').value = r.name;
+  loadActivities(r.exercises, { useLastTime: true });
+  setFormContext(`<span class="grow">Started from routine <b>${esc(r.name)}</b>. Weights are from your last session, so adjust anything you change today.</span>
+    <button type="button" class="btn sm" data-update-routine>Update routine with these changes</button>
+    <button type="button" class="btn sm" data-clear-form>Clear</button>`);
+  scrollToForm();
+}
+
+function repeatWorkout(id, edit = false) {
+  const w = state.workouts.find((x) => x.id === id);
+  if (!w) return;
+  resetWorkoutForm();
+  $('#wo-title').value = w.title;
+  if (edit) {
+    editingWorkoutId = w.id;
+    $('#wo-date').value = w.date;
+    $('#wo-duration').value = w.duration ?? '';
+    $('#wo-notes').value = w.notes || '';
+  }
+  loadActivities(w.exercises || []);
+  setFormContext(edit
+    ? `<span class="grow">Editing your workout from <b>${fmtDate(w.date, { weekday: 'short', month: 'short', day: 'numeric' })}</b>.</span><button type="button" class="btn sm" data-clear-form>Cancel editing</button>`
+    : `<span class="grow">Repeating <b>${esc(w.title)}</b> from ${relativeDay(w.date).toLowerCase()}. Change anything, then save.</span><button type="button" class="btn sm" data-clear-form>Clear</button>`);
+  scrollToForm();
+}
+
+async function saveRoutine(name, existingId = null) {
+  const exercises = currentExercises().map(({ calories, ...ex }) => ex);
+  if (!exercises.length) { toast('Add at least one exercise first', 'x'); return false; }
+  let r = existingId ? state.routines.find((x) => x.id === existingId)
+    : state.routines.find((x) => x.name.toLowerCase() === name.toLowerCase());
+  const updated = !!r;
+  if (!r) { r = { id: uid(), name }; state.routines.push(r); }
+  r.name = name || r.name;
+  r.exercises = exercises;
+  activeRoutineId = r.id;
+  await commit(updated ? `Routine “${r.name}” updated` : `Routine “${r.name}” saved`);
+  return true;
 }
 
 // --- Exercise search
@@ -311,7 +435,8 @@ function burnPreview(e) {
 function addActivity(def) {
   const a = { key: uid(), name: def.name, kind: def.kind, group: def.group || 'Custom', custom: !!def.custom };
   const last = I.lastTimeFor(def.name);
-  if (def.kind === 'strength') Object.assign(a, { sets: last?.sets ?? 3, reps: last?.reps ?? 10, weight: def.bodyweight ? null : last?.weight ?? null });
+  const r2 = (v) => (v == null ? null : Math.round(v * 100) / 100);
+  if (def.kind === 'strength') Object.assign(a, { sets: last?.sets ?? 3, reps: last?.reps ?? 10, weight: def.bodyweight ? null : r2(last?.weight) });
   else if (def.kind === 'distance') Object.assign(a, { distance: last?.distance ?? null, minutes: null });
   else Object.assign(a, { minutes: last?.minutes ?? 30 });
   a.last = last;
@@ -322,10 +447,13 @@ function addActivity(def) {
 }
 
 function activityInputs(a) {
-  const f = (field, label, ph, step = 1) =>
-    `<label>${label}<input type="number" min="0" step="${step}" data-field="${field}" value="${a[field] ?? ''}" placeholder="${ph}" /></label>`;
-  if (a.kind === 'strength') return f('sets', 'Sets', 3) + f('reps', 'Reps', 10) + f('weight', `Weight (${units().weight})`, 'optional', 0.5);
-  if (a.kind === 'distance') return f('distance', `Distance (${units().dist})`, '3.1', 0.01) + f('minutes', 'Minutes', 'optional');
+  // step="any" so values like 2.5 kg plates or converted units never block saving
+  const f = (field, label, ph, step = 1) => {
+    const v = a[field] == null ? '' : Math.round(a[field] * 100) / 100;
+    return `<label>${label}<input type="number" min="0" step="${step}" data-field="${field}" value="${v}" placeholder="${ph}" /></label>`;
+  };
+  if (a.kind === 'strength') return f('sets', 'Sets', 3) + f('reps', 'Reps', 10) + f('weight', `Weight (${units().weight})`, 'optional', 'any');
+  if (a.kind === 'distance') return f('distance', `Distance (${units().dist})`, '3.1', 'any') + f('minutes', 'Minutes', 'optional');
   return f('minutes', 'Minutes', 30);
 }
 
@@ -363,6 +491,11 @@ function resetWorkoutForm() {
   $('#workout-form').reset();
   $('#wo-date').value = todayISO();
   activities = [];
+  editingWorkoutId = null;
+  activeRoutineId = null;
+  $('#routine-name-row').hidden = true;
+  $('#save-routine-btn').hidden = false;
+  setFormContext('');
   renderActivityRows();
 }
 
@@ -475,6 +608,12 @@ function renderNutrition() {
   $('#day-next').disabled = nutDate >= todayISO();
   const rel = relativeDay(nutDate);
   $('#nut-day-title').textContent = ['Today', 'Yesterday'].includes(rel) ? rel : fmtDate(nutDate, { weekday: 'long', month: 'short', day: 'numeric' });
+
+  const prevDate = addDays(nutDate, -1);
+  const prevMeals = state.meals.filter((m) => m.date === prevDate);
+  const prevRel = relativeDay(prevDate);
+  $('#copy-prev').hidden = !prevMeals.length;
+  $('#copy-prev').textContent = `Copy ${['Today', 'Yesterday'].includes(prevRel) ? prevRel.toLowerCase() : fmtDate(prevDate, { weekday: 'long' })}’s foods (${prevMeals.length})`;
 
   const totals = I.dayTotals(nutDate);
   macroBar($('#macro-cal'), { label: 'Calories', value: totals.calories, target: p.calorieTarget, unit: ' kcal' });
@@ -755,9 +894,7 @@ function wireEvents() {
   });
   $('#weight-rows').addEventListener('click', async (e) => {
     const id = e.target.closest('[data-del-weight]')?.dataset.delWeight;
-    if (!id || !confirm('Delete this weigh-in?')) return;
-    state.weights = state.weights.filter((w) => w.id !== id);
-    await commit('Deleted');
+    if (id) await removeWithUndo('weights', id, 'Weigh-in');
   });
 
   // ----- Workouts
@@ -780,24 +917,25 @@ function wireEvents() {
   $('#workout-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!activities.length) { toast('Add at least one exercise', 'x'); $('#ex-search').focus(); return; }
-    updateBurns();
-    const exercises = activities.map((a) => {
-      const ex = { name: a.name, kind: a.kind, calories: Math.round(a.calories || 0) };
-      if (a.kind === 'strength') Object.assign(ex, { sets: a.sets, reps: a.reps, weight: a.weight });
-      if (a.kind === 'distance') Object.assign(ex, { distance: a.distance, minutes: a.minutes });
-      if (a.kind === 'time') Object.assign(ex, { minutes: a.minutes });
-      return ex;
-    });
+    const exercises = currentExercises();
     const kinds = new Set(exercises.map((x) => (x.kind === 'strength' ? 'strength' : 'cardio')));
     const type = kinds.size > 1 ? 'mixed' : [...kinds][0];
     const prsBefore = I.personalRecords();
     const title = $('#wo-title').value.trim()
       || (exercises.length === 1 ? exercises[0].name : type === 'strength' ? 'Strength workout' : type === 'cardio' ? 'Cardio' : 'Workout');
     const calories = sum(exercises.map((x) => x.calories));
-    state.workouts.push({
-      id: uid(), date: $('#wo-date').value || todayISO(), type, title,
+    const entry = {
+      date: $('#wo-date').value || todayISO(), type, title,
       duration: num($('#wo-duration').value), exercises, calories, notes: $('#wo-notes').value.trim(),
-    });
+    };
+    if (editingWorkoutId) {
+      const w = state.workouts.find((x) => x.id === editingWorkoutId);
+      Object.assign(w, entry);
+      resetWorkoutForm();
+      await commit('Workout updated');
+      return;
+    }
+    state.workouts.push({ id: uid(), ...entry });
     const newPRs = exercises.filter((ex) => ex.weight != null
       && prsBefore.some((r) => r.name.toLowerCase() === ex.name.toLowerCase())
       && !prsBefore.some((r) => r.name.toLowerCase() === ex.name.toLowerCase() && r.weight >= ex.weight));
@@ -805,10 +943,48 @@ function wireEvents() {
     await commit(newPRs.length ? `New PR: ${newPRs.map((x) => x.name).join(', ')}! (${kcal(calories)} kcal burned)` : `Workout saved: about ${kcal(calories)} kcal burned`);
   });
   $('#workout-list').addEventListener('click', async (e) => {
-    const id = e.target.closest('[data-del-workout]')?.dataset.delWorkout;
-    if (!id || !confirm('Delete this workout?')) return;
-    state.workouts = state.workouts.filter((w) => w.id !== id);
-    await commit('Deleted');
+    const t = e.target.closest('[data-del-workout],[data-repeat-workout],[data-edit-workout]');
+    if (!t) return;
+    if (t.dataset.repeatWorkout) return repeatWorkout(t.dataset.repeatWorkout);
+    if (t.dataset.editWorkout) return repeatWorkout(t.dataset.editWorkout, true);
+    if (t.dataset.delWorkout === editingWorkoutId) resetWorkoutForm();
+    await removeWithUndo('workouts', t.dataset.delWorkout, 'Workout');
+  });
+
+  // ----- Routines
+  $('#routine-list').addEventListener('click', async (e) => {
+    const start = e.target.closest('[data-start-routine]')?.dataset.startRoutine;
+    if (start) return startRoutine(start);
+    const del = e.target.closest('[data-del-routine]')?.dataset.delRoutine;
+    if (del) {
+      if (del === activeRoutineId) activeRoutineId = null;
+      await removeWithUndo('routines', del, 'Routine');
+    }
+  });
+  $('#form-context').addEventListener('click', async (e) => {
+    if (e.target.closest('[data-clear-form]')) return resetWorkoutForm();
+    if (e.target.closest('[data-update-routine]') && activeRoutineId) await saveRoutine(null, activeRoutineId);
+  });
+  $('#save-routine-btn').addEventListener('click', () => {
+    if (!activities.length) { toast('Add at least one exercise first', 'x'); $('#ex-search').focus(); return; }
+    $('#save-routine-btn').hidden = true;
+    $('#routine-name-row').hidden = false;
+    const r = state.routines.find((x) => x.id === activeRoutineId);
+    $('#routine-name').value = r?.name || $('#wo-title').value.trim();
+    $('#routine-name').focus();
+    $('#routine-name').select();
+  });
+  const closeRoutineName = () => { $('#routine-name-row').hidden = true; $('#save-routine-btn').hidden = false; };
+  const submitRoutineName = async () => {
+    const name = $('#routine-name').value.trim();
+    if (!name) { toast('Give the routine a name', 'x'); return; }
+    if (await saveRoutine(name)) closeRoutineName();
+  };
+  $('#routine-name-save').addEventListener('click', submitRoutineName);
+  $('#routine-name-cancel').addEventListener('click', closeRoutineName);
+  $('#routine-name').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); submitRoutineName(); }
+    if (e.key === 'Escape') closeRoutineName();
   });
 
   // ----- Nutrition
@@ -838,9 +1014,18 @@ function wireEvents() {
   });
   $('#meal-list').addEventListener('click', async (e) => {
     const id = e.target.closest('[data-del-meal]')?.dataset.delMeal;
-    if (!id) return;
-    state.meals = state.meals.filter((m) => m.id !== id);
-    await commit('Removed');
+    if (id) await removeWithUndo('meals', id, 'Food');
+  });
+  $('#copy-prev').addEventListener('click', async () => {
+    const prev = state.meals.filter((m) => m.date === addDays(nutDate, -1));
+    if (!prev.length) return;
+    const added = prev.map(({ id, date, ...rest }) => ({ ...rest, id: uid(), date: nutDate }));
+    state.meals.push(...added);
+    await save();
+    toast(`Copied ${added.length} food${added.length === 1 ? '' : 's'} (${kcal(sum(added.map((m) => m.calories)))} kcal)`, 'check', {
+      label: 'Undo',
+      run: async () => { const ids = new Set(added.map((m) => m.id)); state.meals = state.meals.filter((m) => !ids.has(m.id)); await save(); },
+    });
   });
   $('#cal-chart').addEventListener('click', () => {
     const c = $('#cal-chart');
