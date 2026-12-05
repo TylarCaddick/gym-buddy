@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:" />
+  <title>Gym Buddy</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">Gym<span>Buddy</span></div>
+    <nav>
+      <button class="nav-btn active" data-view="dashboard">Dashboard</button>
+      <button class="nav-btn" data-view="weight">Weight</button>
+      <button class="nav-btn" data-view="workouts">Workouts</button>
+      <button class="nav-btn" data-view="settings">Settings</button>
+    </nav>
+    <div class="sidebar-foot">Your data stays on this computer.</div>
+  </aside>
+
+  <main>
+    <!-- DASHBOARD -->
+    <section id="view-dashboard" class="view active">
+      <header class="view-head">
+        <h1 id="greeting">Dashboard</h1>
+        <p class="muted" id="today-label"></p>
+      </header>
+
+      <div id="welcome" class="banner" hidden>
+        <strong>Welcome!</strong> Set your starting weight and goal in
+        <button class="link-btn" data-goto="settings">Settings</button> to see your progress.
+      </div>
+
+      <div class="stats">
+        <div class="card stat"><div class="stat-label">Current weight</div><div class="stat-value" id="stat-current">–</div></div>
+        <div class="card stat"><div class="stat-label" id="stat-lost-label">Lost so far</div><div class="stat-value" id="stat-lost">–</div></div>
+        <div class="card stat"><div class="stat-label">To goal</div><div class="stat-value" id="stat-togo">–</div></div>
+        <div class="card stat"><div class="stat-label">Workouts this week</div><div class="stat-value" id="stat-week">–</div></div>
+        <div class="card stat"><div class="stat-label">Week streak</div><div class="stat-value" id="stat-streak">–</div></div>
+      </div>
+
+      <div class="card">
+        <div class="progress-head">
+          <span>Goal progress</span>
+          <span id="progress-text" class="muted">–</span>
+        </div>
+        <div class="progress"><div id="progress-bar" class="progress-fill"></div></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>Weight trend</h2>
+          <canvas id="dash-chart" class="chart"></canvas>
+        </div>
+        <div class="card">
+          <h2>Recent workouts</h2>
+          <ul id="recent-workouts" class="simple-list"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- WEIGHT -->
+    <section id="view-weight" class="view">
+      <header class="view-head"><h1>Weight</h1></header>
+
+      <form id="weight-form" class="card form-row">
+        <label>Date <input type="date" id="weight-date" required /></label>
+        <label>Weight (<span class="unit">lb</span>)
+          <input type="number" id="weight-value" step="0.1" min="1" required placeholder="e.g. 185.4" />
+        </label>
+        <button type="submit" class="btn primary">Log weigh-in</button>
+      </form>
+
+      <div class="card">
+        <h2>Trend</h2>
+        <canvas id="weight-chart" class="chart tall"></canvas>
+      </div>
+
+      <div class="card">
+        <h2>History</h2>
+        <table class="table">
+          <thead><tr><th>Date</th><th>Weight</th><th>Change</th><th></th></tr></thead>
+          <tbody id="weight-rows"></tbody>
+        </table>
+        <p id="weight-empty" class="muted">No weigh-ins yet.</p>
+      </div>
+    </section>
+
+    <!-- WORKOUTS -->
+    <section id="view-workouts" class="view">
+      <header class="view-head"><h1>Workouts</h1></header>
+
+      <form id="workout-form" class="card">
+        <h2>Log a workout</h2>
+        <div class="form-row">
+          <label>Date <input type="date" id="wo-date" required /></label>
+          <label>Type
+            <select id="wo-type">
+              <option value="strength">Strength</option>
+              <option value="cardio">Cardio</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
+          <label class="grow">Title <input type="text" id="wo-title" placeholder="e.g. Push day, Morning run" /></label>
+          <label>Minutes <input type="number" id="wo-duration" min="0" step="1" placeholder="45" /></label>
+        </div>
+
+        <div id="strength-fields">
+          <div class="exercise-head">
+            <span>Exercise</span><span>Sets</span><span>Reps</span><span>Weight (<span class="unit">lb</span>)</span><span></span>
+          </div>
+          <div id="exercise-rows"></div>
+          <button type="button" id="add-exercise" class="btn ghost">+ Add exercise</button>
+        </div>
+
+        <div id="cardio-fields" class="form-row" hidden>
+          <label>Distance (<span class="dist-unit">mi</span>)
+            <input type="number" id="wo-distance" min="0" step="0.01" placeholder="3.1" />
+          </label>
+        </div>
+
+        <label class="block">Notes <textarea id="wo-notes" rows="2" placeholder="How did it feel?"></textarea></label>
+        <button type="submit" class="btn primary">Save workout</button>
+        <datalist id="exercise-names"></datalist>
+      </form>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>History</h2>
+          <div id="workout-list"></div>
+          <p id="workout-empty" class="muted">No workouts yet. Log your first one above.</p>
+        </div>
+        <div class="card">
+          <h2>Personal records</h2>
+          <table class="table">
+            <thead><tr><th>Exercise</th><th>Best</th><th>Date</th></tr></thead>
+            <tbody id="pr-rows"></tbody>
+          </table>
+          <p id="pr-empty" class="muted">Log strength workouts to track your best lifts.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="view-settings" class="view">
+      <header class="view-head"><h1>Settings</h1></header>
+
+      <form id="settings-form" class="card settings">
+        <label>Your name <input type="text" id="set-name" placeholder="Optional" /></label>
+        <label>Units
+          <select id="set-units">
+            <option value="lb">Pounds (lb, mi)</option>
+            <option value="kg">Kilograms (kg, km)</option>
+          </select>
+        </label>
+        <label>Starting weight (<span class="unit">lb</span>) <input type="number" id="set-start" step="0.1" min="1" /></label>
+        <label>Goal weight (<span class="unit">lb</span>) <input type="number" id="set-goal" step="0.1" min="1" /></label>
+        <label>Workouts per week goal <input type="number" id="set-weekly" min="1" max="14" step="1" /></label>
+        <button type="submit" class="btn primary">Save settings</button>
+      </form>
+
+      <div class="card">
+        <h2>Backup</h2>
+        <p class="muted">Export your data to a file, or restore it from one. Importing replaces everything currently in the app.</p>
+        <div class="form-row">
+          <button id="export-btn" class="btn">Export data</button>
+          <button id="import-btn" class="btn">Import data</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

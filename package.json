@@ -1,0 +1,21 @@
+{
+  "name": "gym-buddy",
+  "productName": "Gym Buddy",
+  "version": "0.1.0",
+  "description": "A personal desktop app for tracking weight loss and workouts.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "keywords": [
+    "fitness",
+    "gym",
+    "weight-loss",
+    "workout-tracker",
+    "electron"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^45.6.1"
+  }
+}
