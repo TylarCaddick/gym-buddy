@@ -8,6 +8,7 @@ import { icon, renderIcons } from './icons.js';
 import { searchBox, rank } from './search.js';
 import { EXERCISES, findExercise } from './data/exercises.js';
 import { FOODS } from './data/foods.js';
+import { GOALS } from './data/goal-foods.js';
 
 let currentView = 'dashboard';
 let nutDate = todayISO();
@@ -79,6 +80,7 @@ function showView(name) {
   $$('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
   if (name === 'settings') fillSettings();
+  if (name === 'plan') fillPlanForm();
   $('main').scrollTop = 0;
   renderCurrent();
 }
@@ -93,7 +95,7 @@ function renderAll() {
 // Only the visible view is rendered, so charts measure their real size.
 function renderCurrent() {
   ({ dashboard: renderDashboard, weight: renderWeight, workouts: renderWorkouts,
-    nutrition: renderNutrition, progress: renderProgress, settings: () => {} })[currentView]();
+    nutrition: renderNutrition, plan: renderPlan, progress: renderProgress, settings: () => {} })[currentView]();
 }
 
 /* ================= Dashboard ================= */
@@ -835,7 +837,7 @@ function renderBodyMetrics() {
       ${metric('Resting burn (BMR)', bmr ? `${kcal(bmr)} <small>kcal/day</small>` : '–', bmr ? 'Calories your body uses at complete rest.' : 'Needs age and sex in Settings.')}
       ${metric('Total daily burn (TDEE)', tdee ? `${kcal(tdee)} <small>kcal/day</small>` : '–', tdee ? `Daily activity plus your workouts (avg ${kcal(M.avgExerciseBurn())} kcal/day over 2 weeks).` : 'Needs age and sex in Settings.')}
       ${metric('Suggested calorie target', sug ? `${kcal(sug.target)} <small>kcal/day</small>` : '–',
-        sug ? `To lose about ${M.paceText(p.pace || 'moderate')} (${M.PACE[p.pace || 'moderate'].label.toLowerCase()} pace).${sug.floored ? ' Raised to a safe minimum.' : ''}` : 'Needs age and sex in Settings.',
+        sug ? `${sug.mode === 'maintain' ? 'To stay at your current weight.' : `To ${GOALS[sug.mode].verb} about ${M.paceText(p.pace || 'moderate')} (${M.PACE[p.pace || 'moderate'].label.toLowerCase()} pace).`}${sug.floored ? ' Raised to a safe minimum.' : ''} <button class="link-btn" data-goto="plan">See my plan</button>` : 'Needs age and sex in Settings.',
         sug && sug.target !== p.calorieTarget ? `<button class="btn" data-use-cal="${sug.target}">Use as my target</button>` : sug ? '<p class="good">This is your current target.</p>' : '')}
       ${metric('Estimated body fat', bf != null ? `${fmtNum(bf, 1)}<small>%</small>` : '–', bf != null ? 'Rough estimate from BMI, age and sex (±5%).' : 'Needs age and sex in Settings.')}
       ${metric('Protein per body weight', I.dayTotals(todayISO()).protein && M.weightKgOn() ? `${fmtNum(I.dayTotals(todayISO()).protein / M.weightKgOn(), 2)} <small>g/kg today</small>` : '–', '1.6–2.2 g/kg helps keep muscle while losing fat.')}
@@ -888,22 +890,22 @@ function bindGoto(root) {
 }
 
 /* ================= Settings ================= */
-function renderHeightInputs() {
+function renderHeightInputs(box = '#height-inputs', id = 'set-h') {
   const cm = state.profile.heightCm;
   if (M.isMetric()) {
-    $('#height-inputs').innerHTML = `<input type="number" id="set-h-cm" min="100" max="250" step="1" value="${cm ? Math.round(cm) : ''}" placeholder="175" /> cm`;
+    $(box).innerHTML = `<input type="number" id="${id}-cm" min="100" max="250" step="any" value="${cm ? Math.round(cm) : ''}" placeholder="175" /> cm`;
   } else {
     const inches = cm ? cm / 2.54 : null;
     const ft = inches ? Math.floor(Math.round(inches) / 12) : '';
     const inch = inches ? Math.round(inches) % 12 : '';
-    $('#height-inputs').innerHTML = `<input type="number" id="set-h-ft" min="3" max="8" step="1" value="${ft}" placeholder="5" /> ft
-      <input type="number" id="set-h-in" min="0" max="11" step="1" value="${inch}" placeholder="10" /> in`;
+    $(box).innerHTML = `<input type="number" id="${id}-ft" min="3" max="8" step="1" value="${ft}" placeholder="5" aria-label="Feet" /> ft
+      <input type="number" id="${id}-in" min="0" max="11" step="any" value="${inch}" placeholder="10" aria-label="Inches" /> in`;
   }
 }
 
-function readHeightCm() {
-  if (M.isMetric()) return num($('#set-h-cm').value);
-  const ft = num($('#set-h-ft').value), inch = num($('#set-h-in').value);
+function readHeightCm(id = 'set-h') {
+  if (M.isMetric()) return num($(`#${id}-cm`).value);
+  const ft = num($(`#${id}-ft`).value), inch = num($(`#${id}-in`).value);
   if (ft == null && inch == null) return null;
   return ((ft || 0) * 12 + (inch || 0)) * 2.54;
 }
@@ -922,7 +924,7 @@ function fillSettings() {
   $('#set-sex').value = p.sex ?? '';
   $('#set-activity').innerHTML = Object.entries(M.ACTIVITY).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
   $('#set-activity').value = p.activity || 'sedentary';
-  $('#set-pace').innerHTML = Object.entries(M.PACE).map(([k, v]) => `<option value="${k}">${v.label}: about ${M.paceText(k)}</option>`).join('');
+  $('#set-pace').innerHTML = paceOptions();
   $('#set-pace').value = p.pace || 'moderate';
   renderHeightInputs();
   updateSettingHints();
@@ -938,6 +940,130 @@ function updateSettingHints() {
   $('#cal-hint').innerHTML = sug ? `Suggested: <b>${kcal(sug.target)}</b> kcal for your body info and pace.` : 'Fill in Body info below to get a suggestion.';
 }
 
+
+/* ================= My Plan ================= */
+let planMode = null; // which goal's food picks are shown (null = follow your goal)
+
+const paceOptions = () => {
+  const mode = M.goalMode();
+  return Object.entries(M.PACE).map(([k, v]) => `<option value="${k}">${v.label}: ${mode === 'maintain' ? `−${v.deficit} kcal/day to lose, +${v.surplus} to gain` : `about ${M.paceText(k, mode)} (${mode === 'bulk' ? '+' + v.surplus : '−' + v.deficit} kcal/day)`}</option>`).join('');
+};
+
+function fillPlanForm() {
+  const p = state.profile;
+  const r = (v) => (v == null ? '' : round1(v));
+  $('#plan-current').value = r(I.currentWeight());
+  $('#plan-goal').value = r(p.goalWeight);
+  $('#plan-age').value = p.age ?? '';
+  $('#plan-sex').value = p.sex ?? '';
+  $('#plan-activity').innerHTML = Object.entries(M.ACTIVITY).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
+  $('#plan-activity').value = p.activity || 'sedentary';
+  $('#plan-pace').innerHTML = paceOptions();
+  $('#plan-pace').value = p.pace || 'moderate';
+  renderHeightInputs('#plan-height', 'plan-h');
+}
+
+function renderPlan() {
+  const p = state.profile;
+  const u = units().weight;
+  const el = $('#plan-result');
+  const missing = [];
+  if (I.currentWeight() == null) missing.push('current weight');
+  if (p.goalWeight == null) missing.push('goal weight');
+  if (!p.heightCm) missing.push('height');
+  if (!p.age) missing.push('age');
+  if (!p.sex) missing.push('sex');
+  const sug = missing.length ? null : M.suggestedCalories();
+  const mode = sug?.mode || M.goalMode();
+
+  if (!sug) {
+    el.innerHTML = `<h2>Your daily plan</h2>
+      <div class="setup-hint">${icon('target', 20)}<div>Fill in your ${missing.join(', ').replace(/, ([^,]*)$/, ' and $1')} on the left, then click <b>Update my plan</b> to see how much to eat each day.</div></div>`;
+  } else {
+    const g = GOALS[mode];
+    const macros = M.suggestedMacros(sug.target, mode);
+    const cur = I.currentWeight();
+    const diff = Math.abs(cur - p.goalWeight);
+    const change = Math.round(Math.abs(sug.change) / 10) * 10;
+    const doneDate = sug.weeks ? addDays(todayISO(), Math.round(sug.weeks * 7)) : null;
+    const isCurrent = p.calorieTarget === sug.target && p.proteinTarget === macros.protein;
+    const explain = mode === 'maintain'
+      ? `You’re within ${M.isMetric() ? '1 kg' : '2 lb'} of your goal, so eat about what you burn (~${kcal(sug.tdee)} kcal/day).`
+      : `That’s a <b>${kcal(change)} kcal daily ${mode === 'cut' ? 'deficit' : 'surplus'}</b> ${mode === 'cut' ? 'below' : 'above'} the ~${kcal(sug.tdee)} kcal you burn, to ${g.verb} about ${M.paceText(p.pace || 'moderate', mode)}.`;
+    el.innerHTML = `<div class="plan-head"><h2>Your daily plan</h2><span class="mode-badge ${mode}">${g.label}</span></div>
+      <div class="plan-big"><b>${kcal(sug.target)}</b> <span>kcal / day</span></div>
+      <p>${explain}${sug.floored ? ' <span class="warn-text">Raised to a safe minimum, so progress will be slower.</span>' : ''}</p>
+      ${doneDate ? `<p class="muted">${fmtNum(round1(diff), 1)} ${u} to go. At this pace you’d reach <b>${fmtNum(round1(p.goalWeight), 1)} ${u}</b> around <b>${fmtDate(doneDate, { month: 'short', day: 'numeric', year: 'numeric' })}</b> (${Math.round(sug.weeks)} weeks).</p>` : ''}
+      <div class="plan-macros">
+        <div><b>${macros.protein}g</b><span>Protein</span></div>
+        <div><b>${macros.carbs}g</b><span>Carbs</span></div>
+        <div><b>${macros.fat}g</b><span>Fat</span></div>
+      </div>
+      <p class="muted small">${mode === 'cut' ? 'High protein helps you keep muscle while losing fat.' : mode === 'bulk' ? 'Lift hard and eat enough protein so the extra calories build muscle.' : 'Keep protein steady and adjust if your weight starts to drift.'} Calories burned in workouts you log are already counted.</p>
+      ${isCurrent ? `<p class="good">${icon('check', 15)} These are your daily targets.</p>`
+        : `<button class="btn primary" data-use-plan="${sug.target}:${macros.protein}">Use as my daily targets</button>`}`;
+  }
+
+  // Food picks: your goal by default, or whichever tab you pick.
+  const shown = planMode || mode;
+  $('#plan-mode').innerHTML = ['cut', 'maintain', 'bulk'].map((m) => `<button type="button" data-plan-mode="${m}" class="${m === shown ? 'active' : ''}">${GOALS[m].label}</button>`).join('');
+  const g = GOALS[shown];
+  $('#plan-foods-title').textContent = `Good foods for ${g.label.toLowerCase()}`;
+  $('#plan-fast-title').textContent = `Fast food picks for ${g.label.toLowerCase()}`;
+  $('#plan-foods-intro').textContent = g.foodsIntro;
+  $('#plan-fast-intro').textContent = g.fastIntro;
+  const card = ([name, why]) => {
+    const f = FOODS.find((x) => x.name === name);
+    if (!f) return '';
+    return `<div class="pick">
+      <div class="pick-top"><div class="grow"><div class="pick-name">${esc(f.name)}</div><div class="muted small">${esc(f.serving)}</div></div>
+        <button type="button" class="btn sm" data-log-food="${esc(f.name)}" title="Add 1 serving to today’s food log">${icon('plus', 14)}Log</button></div>
+      <div class="pick-macros"><span><b>${kcal(f.kcal)}</b> kcal</span><span><b>${fmtNum(f.protein)}g</b> protein</span><span class="muted">${fmtNum(f.carbs)}g C · ${fmtNum(f.fat)}g F</span></div>
+      <p class="pick-why">${esc(why)}</p>
+    </div>`;
+  };
+  $('#plan-foods').innerHTML = g.foods.map(card).join('');
+  $('#plan-fast').innerHTML = g.fastFood.map(card).join('');
+}
+
+async function logFoodByName(name) {
+  const f = FOODS.find((x) => x.name === name);
+  if (!f) return;
+  const meal = { id: uid(), date: todayISO(), name: f.name, serving: f.serving, servings: 1, calories: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat };
+  state.meals.push(meal);
+  const eaten = I.dayTotals(todayISO()).calories;
+  await save();
+  const t = state.profile.calorieTarget;
+  toast(`Logged ${f.name} for today${t ? ` (${kcal(eaten)} of ${kcal(t)} kcal)` : ''}`, 'check', {
+    label: 'Undo',
+    run: async () => { state.meals = state.meals.filter((m) => m.id !== meal.id); await save(); toast('Removed'); },
+  });
+}
+
+async function savePlanForm() {
+  const p = state.profile;
+  const current = num($('#plan-current').value);
+  p.goalWeight = num($('#plan-goal').value);
+  p.heightCm = readHeightCm('plan-h');
+  p.age = num($('#plan-age').value);
+  p.sex = $('#plan-sex').value || null;
+  p.activity = $('#plan-activity').value;
+  p.pace = $('#plan-pace').value;
+  // A changed current weight is saved as today's weigh-in.
+  let logged = false;
+  if (current && (I.currentWeight() == null || Math.abs(current - I.currentWeight()) >= 0.05)) {
+    const today = todayISO();
+    const existing = state.weights.find((w) => w.date === today);
+    if (existing) existing.value = current;
+    else state.weights.push({ id: uid(), date: today, value: current });
+    logged = true;
+  }
+  if (p.startWeight == null && I.currentWeight() != null) p.startWeight = I.sortedWeights()[0].value;
+  planMode = null;
+  await commit(logged ? 'Plan updated and today’s weigh-in saved' : 'Plan updated');
+  fillPlanForm();
+}
+
 /* ================= Events ================= */
 function wireEvents() {
   $$('.nav-btn').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
@@ -948,6 +1074,22 @@ function wireEvents() {
   $('#theme-toggle').addEventListener('click', async () => {
     state.profile.theme = state.profile.theme === 'light' ? 'dark' : 'light';
     await save();
+  });
+
+  // ----- My Plan
+  $('#plan-form').addEventListener('submit', async (e) => { e.preventDefault(); await savePlanForm(); });
+  $('#view-plan').addEventListener('click', async (e) => {
+    const m = e.target.closest('[data-plan-mode]')?.dataset.planMode;
+    if (m) { planMode = m === M.goalMode() ? null : m; return renderPlan(); }
+    const name = e.target.closest('[data-log-food]')?.dataset.logFood;
+    if (name) return logFoodByName(name);
+    const use = e.target.closest('[data-use-plan]')?.dataset.usePlan;
+    if (use) {
+      const [cal, pro] = use.split(':').map(Number);
+      state.profile.calorieTarget = cal;
+      state.profile.proteinTarget = pro;
+      await commit(`Daily targets set: ${kcal(cal)} kcal, ${pro}g protein`);
+    }
   });
 
   // ----- Weight

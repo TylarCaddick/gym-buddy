@@ -143,6 +143,24 @@ const LIST = [
   F('Chicken wrap', '1 wrap', 450, 30, 40, 18, 'tortilla', 'Meals'),
   F('Breakfast sandwich (egg, cheese, sausage)', '1 sandwich', 450, 20, 30, 28, 'mcmuffin', 'Meals'),
 
+  // ---- Fast food (typical chain items; exact numbers vary by restaurant)
+  F('Grilled chicken sandwich (fast food)', '1 sandwich', 390, 28, 44, 12, 'chick-fil-a chickfila grilled', 'Fast food'),
+  F('Grilled chicken nuggets', '8 pieces', 130, 25, 1, 3, 'chick-fil-a chickfila grilled nuggets', 'Fast food'),
+  F('Burrito bowl, chicken (light)', '1 bowl: chicken, beans, fajita veggies, salsa, lettuce', 360, 42, 30, 8, 'chipotle no rice lifestyle bowl', 'Fast food'),
+  F('Chicken soft taco', '1 taco', 160, 12, 15, 5, 'taco bell fresco mexican', 'Fast food'),
+  F('Grilled chicken salad (fast food)', '1 salad with light dressing', 350, 35, 15, 16, 'wendys chick-fil-a market salad', 'Fast food'),
+  F('Egg white & turkey bacon sandwich', '1 sandwich', 230, 17, 28, 5, 'starbucks dunkin breakfast', 'Fast food'),
+  F('Chili, small (fast food)', '1 small cup', 240, 16, 23, 9, 'wendys', 'Fast food'),
+  F('Sub sandwich, grilled chicken (6")', '1 sub', 330, 26, 46, 5, 'subway jersey mikes', 'Fast food'),
+  F('Double cheeseburger', '1 burger', 450, 25, 34, 24, 'mcdonalds fast food burger', 'Fast food'),
+  F('Fried chicken sandwich', '1 sandwich', 440, 28, 41, 19, 'chick-fil-a chickfila popeyes spicy', 'Fast food'),
+  F('Chicken quesadilla (restaurant)', '1 quesadilla', 1000, 58, 72, 53, 'chipotle taco bell mexican', 'Fast food'),
+  F('Teriyaki chicken bowl', '1 bowl with rice', 700, 40, 98, 16, 'panda express japanese rice bowl', 'Fast food'),
+  F('Footlong sub, steak & cheese', '1 footlong', 750, 52, 90, 20, 'subway philly', 'Fast food'),
+  F('Breakfast burrito', '1 burrito (egg, sausage, cheese)', 550, 25, 45, 30, 'mcdonalds taco bell', 'Fast food'),
+  F('Pancakes & sausage platter', '1 platter', 800, 21, 102, 34, 'hotcakes mcdonalds ihop breakfast', 'Fast food'),
+  F('Chocolate milkshake, medium', '16 oz', 630, 14, 100, 18, 'shake mcdonalds', 'Fast food'),
+
   // ---- Snacks & sweets
   F('Potato chips', '1 oz (28 g)', 152, 2, 15, 10, 'crisps lays snack', 'Snacks'),
   F('Popcorn, air-popped', '3 cups', 93, 3, 19, 1, 'snack', 'Snacks'),

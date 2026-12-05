@@ -18,6 +18,7 @@
       <button class="nav-btn" data-view="weight"><i data-icon="scale"></i>Weight</button>
       <button class="nav-btn" data-view="workouts"><i data-icon="dumbbell"></i>Workouts</button>
       <button class="nav-btn" data-view="nutrition"><i data-icon="food"></i>Nutrition</button>
+      <button class="nav-btn" data-view="plan"><i data-icon="target"></i>My Plan</button>
       <button class="nav-btn" data-view="progress"><i data-icon="progress"></i>Progress</button>
       <button class="nav-btn" data-view="settings"><i data-icon="settings"></i>Settings</button>
     </nav>
@@ -223,6 +224,43 @@
     </section>
 
     <!-- ================= PROGRESS ================= -->
+    <section id="view-plan" class="view">
+      <header class="view-head"><div><h1>My Plan</h1><p class="sub">Enter your info to get a daily calorie target and foods that fit your goal.</p></div></header>
+
+      <div class="plan-top">
+        <form id="plan-form" class="card">
+          <h2>Your info</h2>
+          <div class="plan-fields">
+            <label><span>Current weight (<span class="u-weight">lb</span>)</span> <input type="number" id="plan-current" step="any" min="1" /></label>
+            <label><span>Goal weight (<span class="u-weight">lb</span>)</span> <input type="number" id="plan-goal" step="any" min="1" /></label>
+            <label>Height <span id="plan-height" class="height-inputs"></span></label>
+            <label>Age <input type="number" id="plan-age" min="13" max="100" step="1" /></label>
+            <label>Sex (for metabolism formulas)
+              <select id="plan-sex"><option value="">Select…</option><option value="male">Male</option><option value="female">Female</option></select>
+            </label>
+            <label>Daily activity, not counting workouts <select id="plan-activity"></select></label>
+            <label class="span-2">Pace toward your goal <select id="plan-pace"></select></label>
+          </div>
+          <button type="submit" class="btn primary">Update my plan</button>
+        </form>
+        <div class="card" id="plan-result"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2 id="plan-foods-title">Good foods for your goal</h2>
+          <div class="segmented" id="plan-mode"></div></div>
+        <p class="muted small" id="plan-foods-intro"></p>
+        <div class="pick-grid" id="plan-foods"></div>
+      </div>
+
+      <div class="card">
+        <h2 id="plan-fast-title">Fast food picks</h2>
+        <p class="muted small" id="plan-fast-intro"></p>
+        <div class="pick-grid" id="plan-fast"></div>
+        <p class="muted small plan-note">Numbers are typical for chain restaurants and vary by location and how you order. All targets here are estimates, not medical advice.</p>
+      </div>
+    </section>
+
     <section id="view-progress" class="view">
       <header class="view-head"><div><h1>Progress</h1><p class="muted">Insights, body metrics, energy balance, and achievements.</p></div></header>
 
@@ -284,7 +322,7 @@
             <select id="set-sex"><option value="">Select…</option><option value="male">Male</option><option value="female">Female</option></select>
           </label>
           <label>Daily activity, not counting workouts <select id="set-activity"></select></label>
-          <label>Weight-loss pace <select id="set-pace"></select></label>
+          <label>Pace toward your goal <select id="set-pace"></select></label>
         </div>
         <button type="submit" class="btn primary">Save settings</button>
       </form>

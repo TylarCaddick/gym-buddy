@@ -4,10 +4,11 @@ A simple, private desktop app for tracking weight loss and workouts. Built with 
 
 ## Features
 
-- **Food search**: type a food like you would in Google ("chicken breast", "banana", "pizza"), pick it, choose how many servings, and calories, protein, carbs and fat are filled in. Includes ~140 common foods, including restaurant and fast-food items. Anything missing can be entered by hand, and it becomes searchable after that.
+- **Food search**: type a food like you would in Google ("chicken breast", "banana", "pizza"), pick it, choose how many servings, and calories, protein, carbs and fat are filled in. Includes ~155 common foods, including restaurant and fast-food items. Anything missing can be entered by hand, and it becomes searchable after that.
 - **Workout search with calorie-burn estimates**: search ~80 exercises and activities. Enter sets & reps for lifts, just distance for running/walking/cycling, or minutes for classes and sports. Calories burned are estimated from your body weight.
 - **Workout routines**: save any workout as a routine (e.g. "Push Day") and start it in one click. Weights come from your last session so you can keep progressing, and you can update the routine as it changes.
-- **Do again / Edit**: repeat any past workout, or fix a mistake in one
+- **My Plan**: enter your current weight, goal weight, height, age and sex to get a daily calorie target. It's a deficit if you're cutting, a surplus if you're bulking, or maintenance if you're at your goal. You also get protein/carb/fat targets, an estimated goal date, and food and fast-food picks for your goal that you can log in one click.
+- **Do again / Edit**: repeat any past workout, or click any logged workout or food to change it
 - **Undo**: deleting a weigh-in, workout, food or routine can be undone for a few seconds
 - **Copy yesterday's foods** in one click
 - **Dashboard**: current weight, BMI, total lost, weekly rate, projected goal date, goal progress, and today's calories eaten, burned and protein
@@ -29,6 +30,8 @@ These are standard formulas, good for tracking trends. They are not medical advi
 | Calories burned (cycling) | Speed-based MET, using your time if you enter it (otherwise ~12 mph is assumed) |
 | BMR | Mifflin–St Jeor equation |
 | TDEE | BMR × daily-life activity level + your average logged workout burn |
+| Calorie target | TDEE minus a deficit (cutting: 250–1000 kcal/day by pace) or plus a smaller surplus (bulking: 150–500 kcal/day), never below 1500 (men) / 1200 (women). 3500 kcal ≈ 1 lb, 7700 kcal ≈ 1 kg. |
+| Macro targets | Protein ~1 g per lb of goal weight when cutting, ~0.8 g per lb of body weight otherwise; fat ~25% of calories; carbs fill the rest |
 | Body fat % | Deurenberg formula (from BMI, age, sex). A rough estimate, about ±5%. |
 | Food values | Approximate, mostly from USDA FoodData Central and typical restaurant nutrition info |
 
@@ -68,6 +71,7 @@ src/
   js/search.js     Search-as-you-type dropdown and ranking
   js/data/foods.js       Built-in food database
   js/data/exercises.js   Exercise database and calorie-burn estimator
+  js/data/goal-foods.js  Food and fast-food picks for cutting, bulking and maintaining
   js/charts.js     Canvas line/bar charts with hover tooltips, progress rings
   js/icons.js      Inline SVG icons
   js/utils.js      Date, number and DOM helpers

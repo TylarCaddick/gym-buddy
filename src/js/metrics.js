@@ -72,14 +72,27 @@ export const ACTIVITY = {
   very: { label: 'Very active (physical job)', factor: 1.7 },
 };
 
+// Daily calories below (cutting) or above (bulking) your burn. Bulks use smaller
+// surpluses than cuts use deficits, so most of the weight gained is muscle, not fat.
 export const PACE = {
-  slow: { label: 'Slow', deficit: 250 },
-  moderate: { label: 'Moderate', deficit: 500 },
-  fast: { label: 'Fast', deficit: 750 },
-  aggressive: { label: 'Aggressive', deficit: 1000 },
+  slow: { label: 'Slow', deficit: 250, surplus: 150 },
+  moderate: { label: 'Moderate', deficit: 500, surplus: 250 },
+  fast: { label: 'Fast', deficit: 750, surplus: 400 },
+  aggressive: { label: 'Aggressive', deficit: 1000, surplus: 500 },
 };
-export const paceText = (key) => {
-  const d = PACE[key].deficit;
+
+// 'cut' if your goal is below your current weight, 'bulk' if above, 'maintain' if
+// you're within about 2 lb (1 kg). With no goal set, assume a cut.
+export function goalMode() {
+  const goalKg = toKg(state.profile.goalWeight), kg = weightKgOn();
+  if (goalKg == null || kg == null) return 'cut';
+  if (goalKg < kg - 1) return 'cut';
+  if (goalKg > kg + 1) return 'bulk';
+  return 'maintain';
+}
+
+export const paceText = (key, mode = goalMode()) => {
+  const d = mode === 'bulk' ? PACE[key].surplus : PACE[key].deficit;
   return isMetric() ? `${(d * 7 / 7700).toFixed(2).replace(/0$/, '')} kg/week` : `${(d * 7 / 3500).toFixed(1).replace(/\.0$/, '')} lb/week`;
 };
 
@@ -103,12 +116,34 @@ export function tdee() {
   return base == null ? null : base + avgExerciseBurn();
 }
 
+// Suggested daily calories for your goal. `change` is the daily deficit (negative)
+// or surplus (positive) actually used; `weeks` is the rough time to reach your goal.
 export function suggestedCalories() {
   const t = tdee();
   if (t == null) return null;
-  const deficit = PACE[state.profile.pace || 'moderate'].deficit;
+  const mode = goalMode();
+  const pace = PACE[state.profile.pace || 'moderate'];
+  const wanted = mode === 'cut' ? -pace.deficit : mode === 'bulk' ? pace.surplus : 0;
   const floor = state.profile.sex === 'male' ? 1500 : 1200;
-  return { target: Math.max(floor, Math.round((t - deficit) / 10) * 10), floored: t - deficit < floor, tdee: t };
+  const target = Math.max(floor, Math.round((t + wanted) / 10) * 10);
+  const change = target - t;
+  const goalKg = toKg(state.profile.goalWeight), kg = weightKgOn();
+  const weeks = mode !== 'maintain' && goalKg != null && Math.abs(change) >= 50
+    ? Math.abs(goalKg - kg) * 7700 / (Math.abs(change) * 7) : null;
+  return { target, floored: t + wanted < floor, tdee: t, mode, change, weeks };
+}
+
+// Daily macro targets for a calorie target. Protein is set first (more on a cut, to
+// keep muscle), fat is about 25% of calories, and carbs fill the rest.
+export function suggestedMacros(calories, mode = goalMode()) {
+  const kg = weightKgOn();
+  if (!calories || !kg) return null;
+  const goalKg = toKg(state.profile.goalWeight) || kg;
+  // Cut: ~1 g per lb of goal weight. Bulk/maintain: ~0.8 g per lb of body weight.
+  const protein = Math.round((mode === 'cut' ? goalKg * 2.2 : kg * 1.8) / 5) * 5;
+  const fat = Math.round((calories * 0.25) / 9 / 5) * 5;
+  const carbs = Math.max(0, Math.round((calories - protein * 4 - fat * 9) / 4 / 5) * 5);
+  return { protein, fat, carbs };
 }
 
 // Rough body-fat estimate from BMI, age, and sex (Deurenberg formula). ±5% or so.
