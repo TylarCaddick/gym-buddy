@@ -4,14 +4,29 @@ A simple, private desktop app for tracking weight loss and workouts. Built with 
 
 ## Features
 
-- **Dashboard**: current weight with 7-day average, total lost, weekly rate, projected goal date, goal progress bar, today's calorie/protein/workout rings, recent workouts, and achievements
-- **Weight**: daily weigh-ins with an interactive trend chart (hover for details), a 7-day moving average line, goal line, and 30d/90d/1y/All ranges
-- **Workouts**: strength (exercises, sets, reps, weight), cardio (time, distance) or other. Shows what you lifted *last time* for each exercise and flags new personal records.
-- **Nutrition**: log meals with calories and protein, set daily targets, quick-add recent foods, browse past days, and see a 14-day calorie chart
-- **Progress**: insights (weekly rate with healthy-range advice, projected goal date, 7-day averages), body measurements with change over time, and 15 achievements to unlock
-- **Light and dark themes**
-- **Units**: imperial (lb, mi, in) or metric (kg, km, cm), with existing data converted when you switch
-- **Backup**: export and import all of your data as a JSON file
+- **Food search**: type a food like you would in Google ("chicken breast", "banana", "pizza"), pick it, choose how many servings, and calories, protein, carbs and fat are filled in. Includes ~140 common foods, including restaurant and fast-food items. Anything missing can be entered by hand, and it becomes searchable after that.
+- **Workout search with calorie-burn estimates**: search ~80 exercises and activities. Enter sets & reps for lifts, just distance for running/walking/cycling, or minutes for classes and sports. Calories burned are estimated from your body weight.
+- **Dashboard**: current weight, BMI, total lost, weekly rate, projected goal date, goal progress, and today's calories eaten, burned and protein
+- **Weight**: daily weigh-ins with an interactive trend chart, 7-day moving average, and goal line
+- **Body metrics**: BMI with a visual scale, healthy weight range, resting burn (BMR), total daily burn (TDEE), a suggested calorie target for your chosen pace, and an estimated body-fat percentage
+- **Energy balance**: calories eaten vs. burned each day, and whether your logged deficit matches what the scale shows
+- **Macro split**: protein / carbs / fat percentages over the last week
+- **Progress**: insights, personal records, and achievements
+- **Light and dark themes**, imperial or metric units, and JSON backup/restore
+
+## How the estimates work
+
+These are standard formulas, good for tracking trends. They are not medical advice.
+
+| Estimate | Method |
+|----------|--------|
+| Calories burned (lifting, classes, sports) | MET values from the Compendium of Physical Activities: `MET × body weight (kg) × hours`. For lifts, time comes from your sets × reps plus rest between sets. |
+| Calories burned (running, walking, hiking) | Based on distance: about 1.0 kcal per kg per km for running and 0.55 for walking |
+| Calories burned (cycling) | Speed-based MET, using your time if you enter it (otherwise ~12 mph is assumed) |
+| BMR | Mifflin–St Jeor equation |
+| TDEE | BMR × daily-life activity level + your average logged workout burn |
+| Body fat % | Deurenberg formula (from BMI, age, sex). A rough estimate, about ±5%. |
+| Food values | Approximate, mostly from USDA FoodData Central and typical restaurant nutrition info |
 
 ## Getting started
 
@@ -45,6 +60,10 @@ src/
   js/app.js        Page rendering and event handling
   js/store.js      App data, saving, unit conversion
   js/insights.js   Calculations: trends, projections, streaks, records, achievements
+  js/metrics.js    BMI, BMR/TDEE, calories burned, energy balance, macro split
+  js/search.js     Search-as-you-type dropdown and ranking
+  js/data/foods.js       Built-in food database
+  js/data/exercises.js   Exercise database and calorie-burn estimator
   js/charts.js     Canvas line/bar charts with hover tooltips, progress rings
   js/icons.js      Inline SVG icons
   js/utils.js      Date, number and DOM helpers
@@ -58,7 +77,7 @@ Ideas, bug reports and pull requests are welcome.
 2. Make your change and test it with `npm start`
 3. Open a pull request describing what you changed
 
-Some ideas for next features: workout templates/routines, a rest timer, a food database, progress photos, and packaged installers.
+Some ideas for next features: more foods and exercises (PRs to the database files are an easy first contribution!), workout templates/routines, a rest timer, barcode lookup, and packaged installers.
 
 ## License
 

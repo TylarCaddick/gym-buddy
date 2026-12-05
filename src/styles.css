@@ -234,20 +234,8 @@ textarea { resize: vertical; }
 
 .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 22px; margin-bottom: 20px; }
 
-/* Workout type picker */
-.type-picker { display: flex; gap: 8px; margin-bottom: 16px; }
-.type-picker button {
-  display: flex; align-items: center; gap: 8px; padding: 10px 16px;
-  border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2);
-  color: var(--muted); font: inherit; font-weight: 600; cursor: pointer;
-}
-.type-picker button.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 
 /* Exercise rows */
-.exercise-head, .exercise-row { display: grid; grid-template-columns: minmax(0, 1fr) 72px 72px 110px 34px; gap: 8px; align-items: center; }
-.exercise-head { color: var(--muted); font-size: 12px; font-weight: 500; margin-bottom: 6px; }
-.exercise-row input { width: 100%; }
-.exercise-block { margin-bottom: 10px; }
 .last-time { grid-column: 1 / -1; font-size: 12px; color: var(--muted); padding-left: 2px; min-height: 0; }
 .last-time:empty { display: none; }
 
@@ -270,6 +258,7 @@ textarea { resize: vertical; }
 
 .type-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); flex-shrink: 0; }
 .type-icon.cardio { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
+.type-icon.mixed { background: color-mix(in srgb, var(--line) 15%, transparent); color: var(--line); }
 .type-icon.other { background: color-mix(in srgb, var(--info) 15%, transparent); color: var(--info); }
 
 .workout { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; background: var(--panel-2); }
@@ -316,10 +305,6 @@ textarea { resize: vertical; }
 .insight .stat-value { font-size: 24px; }
 .insight p { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); }
 
-.measure-form { display: grid; gap: 14px; }
-.measure-form .btn { justify-self: start; }
-.measure-inputs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.measure-inputs input { width: 100%; }
 
 .ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
 .ach {
@@ -332,6 +317,117 @@ textarea { resize: vertical; }
 .ach-title { font-weight: 650; font-size: 13px; }
 .ach-desc { font-size: 12px; color: var(--muted); }
 .ach-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+
+/* ================= Search ================= */
+.search-label { margin: 16px 0 6px; }
+.search-field { position: relative; display: flex; align-items: center; }
+.search-field > .icon { position: absolute; left: 12px; color: var(--muted); pointer-events: none; }
+.search-field input { width: 100%; padding: 11px 12px 11px 38px; font-size: 14px; }
+.search-results {
+  position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 20;
+  max-height: 340px; overflow-y: auto; padding: 6px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0,0,0,.28);
+}
+.search-item { display: flex; align-items: center; gap: 12px; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
+.search-item.active, .search-item:hover { background: var(--panel-2); }
+.search-item .grow { flex: 1; min-width: 0; }
+.search-item .title { font-weight: 600; }
+.search-item .sub { font-size: 12px; color: var(--muted); }
+.search-item .right { font-size: 12px; color: var(--muted); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.search-item .right b { color: var(--text); font-size: 13px; }
+.search-item.custom { border-top: 1px solid var(--border); border-radius: 0 0 8px 8px; color: var(--accent); font-weight: 600; }
+
+/* ================= Activities (workout form) ================= */
+.activity-rows { display: grid; gap: 8px; margin-top: 12px; }
+.activity-rows:empty { display: none; }
+.activity {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 14px;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel-2);
+}
+.activity-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.activity-name .title { font-weight: 650; }
+.activity-name .sub { font-size: 12px; color: var(--muted); }
+.activity-inputs { display: flex; gap: 8px; align-items: flex-end; }
+.activity-inputs label { font-size: 11px; gap: 3px; }
+.activity-inputs input { width: 74px; padding: 7px 9px; }
+.activity-burn { min-width: 84px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--warn); white-space: nowrap; }
+.activity-burn small { font-weight: 500; color: var(--muted); }
+.activity .last-time { grid-column: 1 / -1; margin-top: -4px; }
+.burn-total {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin-top: 12px; padding: 12px 14px; border-radius: 12px;
+  background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--text);
+}
+.burn-total b { font-size: 18px; color: var(--warn); }
+.burn-badge { font-size: 12px; font-weight: 700; color: var(--warn); white-space: nowrap; }
+
+/* ================= Food picker ================= */
+.meal-add { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+.food-picked {
+  margin-top: 10px; padding: 14px; border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  border-radius: 12px; background: var(--accent-soft);
+}
+.food-picked .fp-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+.food-picked .fp-title { font-weight: 700; font-size: 15px; }
+.food-picked .fp-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.food-picked input { width: 90px; }
+.food-picked input.wide { width: 220px; }
+.macro-pills { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+.pill { padding: 5px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--border); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pill b { font-size: 13px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field-label { color: var(--muted); font-size: 12px; font-weight: 500; }
+.stepper { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 9px; background: var(--panel); }
+.stepper button { border: 0; background: none; color: var(--text); width: 32px; height: 36px; font-size: 16px; cursor: pointer; }
+.stepper input { width: 64px; text-align: center; border: 0; background: none; box-shadow: none !important; }
+
+/* ================= Body metrics ================= */
+.bmi-wrap { display: grid; grid-template-columns: 220px 1fr; gap: 26px; align-items: center; margin-bottom: 18px; }
+.bmi-big { font-size: 44px; font-weight: 750; letter-spacing: -.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+.bmi-cat { display: inline-block; margin-top: 8px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.bmi-cat.good { background: var(--accent-soft); color: var(--accent); }
+.bmi-cat.warn { background: color-mix(in srgb, var(--goal) 16%, transparent); color: var(--goal); }
+.bmi-cat.bad { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+.bmi-cat.info { background: color-mix(in srgb, var(--info) 16%, transparent); color: var(--info); }
+.bmi-scale { position: relative; height: 12px; border-radius: 999px; display: flex; overflow: hidden; }
+.bmi-scale span { height: 100%; }
+.bmi-scale .z1 { background: var(--info); flex: 3.5; }
+.bmi-scale .z2 { background: var(--accent); flex: 6.5; }
+.bmi-scale .z3 { background: var(--goal); flex: 5; }
+.bmi-scale .z4 { background: var(--danger); flex: 10; }
+.bmi-track { position: relative; }
+.bmi-marker { position: absolute; top: -5px; width: 4px; height: 22px; border-radius: 3px; background: var(--text); transform: translateX(-50%); box-shadow: 0 0 0 2px var(--panel); }
+.bmi-marker.goal { background: var(--goal); height: 16px; top: -2px; }
+.bmi-ticks { position: relative; height: 16px; margin-top: 6px; font-size: 11px; color: var(--muted); }
+.bmi-ticks span { position: absolute; transform: translateX(-50%); }
+.metric-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.metric { padding: 14px 16px; border-radius: 12px; background: var(--panel-2); }
+.metric .label { font-size: 12px; color: var(--muted); font-weight: 600; }
+.metric .value { font-size: 21px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.metric .value small { font-size: 13px; color: var(--muted); font-weight: 500; }
+.metric p { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.metric .btn { margin-top: 8px; padding: 5px 10px; font-size: 12px; }
+.setup-hint { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 12px; border: 1px dashed var(--border); color: var(--muted); }
+
+.balance-rows { display: grid; gap: 8px; }
+.balance-row { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+.balance-row.total { padding-top: 10px; margin-top: 4px; border-top: 1px solid var(--border); font-weight: 700; font-size: 15px; }
+.balance-note { margin: 14px 0 0; padding: 12px; border-radius: 10px; background: var(--panel-2); font-size: 12.5px; color: var(--muted); }
+.balance-note b { color: var(--text); }
+
+.split-bar { display: flex; height: 16px; border-radius: 999px; overflow: hidden; margin: 6px 0 14px; }
+.split-bar span { height: 100%; }
+.split-p { background: var(--line); }
+.split-c { background: var(--info); }
+.split-f { background: var(--goal); }
+.split-legend { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.split-legend div { padding: 10px 12px; border-radius: 10px; background: var(--panel-2); }
+.split-legend b { display: block; font-size: 18px; }
+.split-legend span { font-size: 12px; color: var(--muted); }
+
+.height-inputs { display: flex; gap: 8px; align-items: center; color: var(--muted); }
+.height-inputs input { width: 80px; }
 
 /* ================= Toast ================= */
 .toast {

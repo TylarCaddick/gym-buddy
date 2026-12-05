@@ -1,6 +1,7 @@
 // Calculations derived from your data: trends, projections, streaks, records, achievements.
 import { state, units } from './store.js';
 import { todayISO, addDays, daysBetween, parseISO, toISO, weekStart, sum, DAY } from './utils.js';
+import { totalBurned } from './metrics.js';
 
 export const sortedWeights = () => [...state.weights].sort((a, b) => a.date.localeCompare(b.date));
 // Newest first; workouts on the same day keep the most recently logged on top.
@@ -140,7 +141,7 @@ export function lastTimeFor(name) {
 /* ---------- Nutrition ---------- */
 export function dayTotals(date) {
   const meals = state.meals.filter((m) => m.date === date);
-  return { calories: sum(meals.map((m) => m.calories)), protein: sum(meals.map((m) => m.protein)), count: meals.length };
+  return { calories: sum(meals.map((m) => m.calories)), protein: sum(meals.map((m) => m.protein)), carbs: sum(meals.map((m) => m.carbs)), fat: sum(meals.map((m) => m.fat)), count: meals.length };
 }
 
 export function nutritionHistory(days = 14) {
@@ -197,7 +198,8 @@ export function achievements() {
     ['streak-4', 'Consistent', 'Hit your workout goal 4 weeks in a row', weekStreak() >= 4],
     ['meals-7', 'Mindful eater', 'Log food 7 days in a row', mealStreak() >= 7],
     ['prs-5', 'Getting strong', 'Set records in 5 different exercises', personalRecords().length >= 5],
-    ['measure', 'Tape measure', 'Log body measurements', state.measurements.length >= 1],
+    ['burn-5k', 'Calorie burner', 'Burn 5,000 kcal in workouts', totalBurned() >= 5000],
+    ['burn-25k', 'Furnace', 'Burn 25,000 kcal in workouts', totalBurned() >= 25000],
   ];
   return list.map(([id, title, desc, earned]) => ({ id, title, desc, earned }));
 }

@@ -1,14 +1,19 @@
 // Gym Buddy – views and event handling.
-import { $, $$, uid, round1, num, esc, todayISO, addDays, parseISO, fmtDate, fmtShort, relativeDay, fmtNum } from './utils.js';
-import { state, load, save, onChange, replaceState, convertUnits, units, MEASUREMENT_FIELDS } from './store.js';
+import { $, $$, uid, round1, num, esc, todayISO, addDays, parseISO, fmtDate, fmtShort, relativeDay, fmtNum, sum } from './utils.js';
+import { state, load, save, onChange, replaceState, convertUnits, units } from './store.js';
 import * as I from './insights.js';
+import * as M from './metrics.js';
 import { lineChart, barChart, ring } from './charts.js';
 import { icon, renderIcons } from './icons.js';
+import { searchBox, rank } from './search.js';
+import { EXERCISES, findExercise } from './data/exercises.js';
+import { FOODS } from './data/foods.js';
 
 let currentView = 'dashboard';
-let workoutType = 'strength';
 let nutDate = todayISO();
 let weightRange = 90;
+let activities = [];   // exercises in the workout currently being logged
+let pickedFood = null; // food chosen in the nutrition search
 
 /* ================= Helpers ================= */
 function toast(msg, ico = 'check') {
@@ -17,7 +22,7 @@ function toast(msg, ico = 'check') {
   t.hidden = false;
   t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => (t.hidden = true), 2200);
+  toast.timer = setTimeout(() => (t.hidden = true), 2400);
 }
 
 const earnedIds = () => new Set(I.achievements().filter((a) => a.earned).map((a) => a.id));
@@ -33,7 +38,10 @@ async function commit(msg) {
 
 const W = (v, digits = 1) => (v == null ? '–' : `${fmtNum(round1(v), digits)} <small>${units().weight}</small>`);
 const signed = (v, digits = 1) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmtNum(Math.abs(v), digits)}`;
-const typeIcon = (type) => `<span class="type-icon ${esc(type)}">${icon(type === 'cardio' ? 'flame' : type === 'other' ? 'target' : 'dumbbell', 17)}</span>`;
+const kcal = (v) => fmtNum(Math.round(v || 0));
+const TYPE_ICON = { strength: 'dumbbell', cardio: 'flame', mixed: 'progress', other: 'target' };
+const typeIcon = (type) => `<span class="type-icon ${esc(type)}">${icon(TYPE_ICON[type] || 'dumbbell', 17)}</span>`;
+const kindIcon = (kind) => (kind === 'strength' ? 'dumbbell' : kind === 'distance' ? 'progress' : 'flame');
 
 function stat({ label, value, sub = '', ico, tone = '' }) {
   return `<div class="card stat">
@@ -80,12 +88,14 @@ function renderDashboard() {
   const avg = I.avgWeightAround();
   const rate = I.weeklyRate();
   const proj = I.projection();
+  const bmi = M.bmi();
+  const cat = M.bmiCategory(bmi);
 
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   $('#greeting').textContent = p.name ? `${hello}, ${p.name}` : hello;
   $('#today-label').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-  $('#welcome').hidden = p.startWeight != null && p.goalWeight != null;
+  $('#welcome').hidden = p.startWeight != null && p.goalWeight != null && p.heightCm != null;
 
   const lost = p.startWeight != null && cur != null ? p.startWeight - cur : null;
   const toGo = p.goalWeight != null && cur != null ? Math.abs(cur - p.goalWeight) : null;
@@ -100,8 +110,9 @@ function renderDashboard() {
     projSub = `in about ${Math.max(1, Math.round(proj.weeks))} weeks at this pace`;
   }
 
+  const curSub = [avg != null ? `7-day avg ${fmtNum(round1(avg), 1)}` : '', bmi != null ? `BMI ${fmtNum(bmi, 1)} <span class="${cat.tone === 'good' ? 'good' : ''}">(${cat.label})</span>` : ''].filter(Boolean).join(' · ');
   $('#dash-stats').innerHTML = [
-    stat({ label: 'Current weight', ico: 'scale', value: W(cur), sub: avg != null ? `7-day avg ${fmtNum(round1(avg), 1)} ${u}` : '' }),
+    stat({ label: 'Current weight', ico: 'scale', value: W(cur), sub: curSub }),
     stat({ label: lost != null && lost < 0 ? 'Gained' : 'Total lost', ico: 'trendDown', tone: 'line', value: lost == null ? '–' : W(Math.abs(lost)),
       sub: I.reachedGoal() ? '<span class="good">Goal reached!</span>' : toGo != null ? `${fmtNum(round1(toGo), 1)} ${u} to go` : '' }),
     stat({ label: 'Weekly rate', ico: 'progress', tone: 'info',
@@ -120,34 +131,34 @@ function renderDashboard() {
 
   drawWeightChart($('#dash-chart'), 90);
 
-  // Today rings
+  // Today: eaten, burned, protein
   const today = I.dayTotals(todayISO());
-  const wk = I.workoutsThisWeek();
+  const burned = M.burnedOn(todayISO());
   $('#today-rings').innerHTML = [
     ring(p.calorieTarget ? today.calories / p.calorieTarget : 0, {
       color: p.calorieTarget && today.calories > p.calorieTarget ? 'var(--danger)' : 'var(--accent)',
-      center: fmtNum(today.calories), sub: p.calorieTarget ? `/ ${fmtNum(p.calorieTarget)}` : 'kcal', label: 'Calories' }),
+      center: kcal(today.calories), sub: p.calorieTarget ? `/ ${kcal(p.calorieTarget)}` : 'kcal', label: 'Eaten' }),
+    ring(burned / 500, { color: 'var(--warn)', center: kcal(burned), sub: 'kcal', label: 'Burned in workouts' }),
     ring(p.proteinTarget ? today.protein / p.proteinTarget : 0, {
       color: 'var(--line)', center: `${fmtNum(today.protein)}g`, sub: p.proteinTarget ? `/ ${p.proteinTarget}g` : 'protein', label: 'Protein' }),
-    ring(wk / (p.weeklyWorkoutGoal || 3), {
-      color: 'var(--info)', center: wk, sub: `/ ${p.weeklyWorkoutGoal}`, label: 'Workouts this week' }),
   ].join('');
+  const bal = M.energyBalance();
+  const wk = I.workoutsThisWeek();
   const streak = I.weekStreak();
-  const mStreak = I.mealStreak();
   $('#today-foot').innerHTML = `
-    <span>${icon('flame', 15)} <b>${streak}</b> week${streak === 1 ? '' : 's'} workout streak</span>
-    <span>${icon('food', 15)} <b>${mStreak}</b> day${mStreak === 1 ? '' : 's'} food logged</span>`;
+    <span>${icon('dumbbell', 15)} <b>${wk}/${p.weeklyWorkoutGoal}</b> workouts this week</span>
+    <span>${icon('flame', 15)} <b>${streak}</b> week streak</span>
+    ${bal.net != null && bal.logged ? `<span>Net today: <b class="${bal.net < 0 ? 'good' : 'bad'}">${signed(Math.round(bal.net), 0)}</b> kcal</span>` : ''}`;
 
   // Recent workouts
   const recent = I.sortedWorkouts().slice(0, 5);
   $('#recent-workouts').innerHTML = recent.length
     ? recent.map((w) => `<li>${typeIcon(w.type)}
         <div class="grow"><div class="title">${esc(w.title)}</div>
-        <div class="muted small">${[w.duration ? `${w.duration} min` : '', (w.exercises || []).length ? `${w.exercises.length} exercises` : '', w.distance ? `${round1(w.distance)} ${units().dist}` : ''].filter(Boolean).join(' · ') || '&nbsp;'}</div></div>
-        <span class="muted small">${relativeDay(w.date)}</span></li>`).join('')
+        <div class="muted small">${relativeDay(w.date)}${w.duration ? ` · ${w.duration} min` : ''}</div></div>
+        <span class="burn-badge">${icon('flame', 13)} ${kcal(M.workoutCalories(w))} kcal</span></li>`).join('')
     : '<li class="muted">No workouts yet. Hit “+ Workout” to log one.</li>';
 
-  // Achievements preview: earned first, then the next locked ones
   const ach = I.achievements();
   const earned = ach.filter((a) => a.earned);
   $('#ach-count').textContent = `${earned.length}/${ach.length} unlocked`;
@@ -181,8 +192,11 @@ function drawWeightChart(canvas, rangeDays) {
     hLines: goal != null ? [{ v: goal, color: '--goal', label: `Goal ${fmtNum(round1(goal), 1)}` }] : [],
     yFmt: (v) => fmtNum(v, 1),
     xFmt: (p) => fmtShort(p.date),
-    tip: (i) => `<b>${fmtDate(pts[i].date, { weekday: 'short', month: 'short', day: 'numeric' })}</b>
-      ${fmtNum(round1(pts[i].value), 1)} ${u}<br><span class="muted">7-day avg ${fmtNum(round1(avg[i].value), 1)} ${u}</span>`,
+    tip: (i) => {
+      const b = M.bmi(M.toKg(pts[i].value));
+      return `<b>${fmtDate(pts[i].date, { weekday: 'short', month: 'short', day: 'numeric' })}</b>
+      ${fmtNum(round1(pts[i].value), 1)} ${u}${b != null ? ` · BMI ${fmtNum(b, 1)}` : ''}<br><span class="muted">7-day avg ${fmtNum(round1(avg[i].value), 1)} ${u}</span>`;
+    },
   });
 }
 
@@ -220,9 +234,26 @@ function updateWeightHint() {
 }
 
 /* ================= Workouts ================= */
+function describeExercise(ex) {
+  const parts = [];
+  const kind = ex.kind || findExercise(ex.name)?.kind || 'strength';
+  if (kind === 'distance') {
+    if (ex.distance) parts.push(`${fmtNum(round1(ex.distance), 2)} ${units().dist}`);
+    if (ex.minutes) parts.push(`${ex.minutes} min`);
+  } else if (kind === 'time') {
+    if (ex.minutes) parts.push(`${ex.minutes} min`);
+  } else {
+    if (ex.sets && ex.reps) parts.push(`${ex.sets}×${ex.reps}`);
+    else if (ex.sets) parts.push(`${ex.sets} sets`);
+    else if (ex.reps) parts.push(`${ex.reps} reps`);
+    if (ex.weight != null) parts.push(`@ ${fmtNum(round1(ex.weight), 1)} ${units().weight}`);
+  }
+  return parts.join(' ');
+}
+
 function renderWorkouts() {
   const p = state.profile;
-  $('#workout-sub').textContent = `${I.workoutsThisWeek()} of ${p.weeklyWorkoutGoal} this week · ${state.workouts.length} total`;
+  $('#workout-sub').textContent = `${I.workoutsThisWeek()} of ${p.weeklyWorkoutGoal} this week · ${state.workouts.length} total · ${kcal(M.totalBurned())} kcal burned all-time`;
   const u = units().weight;
   const prs = I.personalRecords();
   const isPR = (w, ex) => prs.some((r) => r.name.toLowerCase() === ex.name.trim().toLowerCase() && r.date === w.date && r.weight === ex.weight);
@@ -234,10 +265,11 @@ function renderWorkouts() {
     if (w.duration) meta.push(`${w.duration} min`);
     if (w.distance) meta.push(`${round1(w.distance)} ${units().dist}`);
     const exercises = (w.exercises || []).length
-      ? `<ul>${w.exercises.map((ex) => `<li>${describeExercise(ex)}${isPR(w, ex) ? '<span class="pr-tag">PR</span>' : ''}</li>`).join('')}</ul>` : '';
+      ? `<ul>${w.exercises.map((ex) => `<li>${esc(ex.name)}${describeExercise(ex) ? ' — ' + describeExercise(ex) : ''}${ex.calories ? ` <span class="muted">· ${kcal(ex.calories)} kcal</span>` : ''}${isPR(w, ex) ? '<span class="pr-tag">PR</span>' : ''}</li>`).join('')}</ul>` : '';
     return `<div class="workout">
       <div class="workout-top">${typeIcon(w.type)}
         <div class="grow"><div class="workout-title">${esc(w.title)}</div><div class="workout-meta">${meta.join(' · ')}</div></div>
+        <span class="burn-badge">${icon('flame', 13)} ${kcal(M.workoutCalories(w))} kcal</span>
         <button class="icon-btn del" data-del-workout="${esc(w.id)}" title="Delete">${icon('x', 15)}</button>
       </div>
       ${exercises}${w.notes ? `<p class="notes">${esc(w.notes)}</p>` : ''}
@@ -251,61 +283,87 @@ function renderWorkouts() {
     <td class="muted">${fmtShort(pr.date)}</td>
   </tr>`).join('');
 
-  const names = [...new Set(state.workouts.flatMap((w) => (w.exercises || []).map((e) => e.name.trim())).filter(Boolean))].sort();
-  $('#exercise-names').innerHTML = names.map((n) => `<option value="${esc(n)}"></option>`).join('');
+  renderActivityRows();
 }
 
-function describeExercise(ex) {
-  const parts = [];
-  if (ex.sets && ex.reps) parts.push(`${ex.sets}×${ex.reps}`);
-  else if (ex.sets) parts.push(`${ex.sets} sets`);
-  else if (ex.reps) parts.push(`${ex.reps} reps`);
-  if (ex.weight != null) parts.push(`@ ${fmtNum(round1(ex.weight), 1)} ${units().weight}`);
-  return `${esc(ex.name)}${parts.length ? ' — ' + parts.join(' ') : ''}`;
+// --- Exercise search
+function setupExerciseSearch() {
+  searchBox($('#ex-search'), {
+    search: (q) => rank(EXERCISES, q, { limit: 8, extra: (e) => e.group }),
+    render: (e) => `${typeIcon(e.kind === 'strength' ? 'strength' : 'cardio')}
+      <div class="grow"><div class="title">${esc(e.name)}</div><div class="sub">${esc(e.group)} · ${e.kind === 'strength' ? 'sets & reps' : e.kind === 'distance' ? `distance (${units().dist})` : 'minutes'}</div></div>
+      <div class="right">${burnPreview(e)}</div>`,
+    onPick: (e) => addActivity(e),
+    custom: (q) => `${icon('plus', 16)} Add “${q}” as a custom exercise (sets & reps)`,
+    onCustom: (q) => addActivity({ name: q, kind: 'strength', custom: true }),
+  });
 }
 
-function addExerciseRow() {
-  const block = document.createElement('div');
-  block.className = 'exercise-block';
-  block.innerHTML = `<div class="exercise-row">
-      <input type="text" class="ex-name" list="exercise-names" placeholder="e.g. Bench Press" />
-      <input type="number" class="ex-sets" min="0" step="1" placeholder="3" />
-      <input type="number" class="ex-reps" min="0" step="1" placeholder="10" />
-      <input type="number" class="ex-weight" min="0" step="0.5" placeholder="135" />
-      <button type="button" class="icon-btn del" title="Remove">${icon('x', 15)}</button>
-    </div><div class="last-time"></div>`;
-  const nameInput = $('.ex-name', block);
-  const showLast = () => {
-    const last = I.lastTimeFor(nameInput.value);
-    $('.last-time', block).textContent = last ? `Last time (${relativeDay(last.date)}): ${describeExercise(last).replace(/^.*? — /, '')}` : '';
-    // Pre-fill sets/reps/weight from last time if they're empty
-    if (last) {
-      for (const [cls, key] of [['.ex-sets', 'sets'], ['.ex-reps', 'reps'], ['.ex-weight', 'weight']]) {
-        const inp = $(cls, block);
-        if (!inp.value && last[key] != null) inp.placeholder = round1(last[key]);
-      }
-    }
-  };
-  nameInput.addEventListener('change', showLast);
-  nameInput.addEventListener('blur', showLast);
-  $('.del', block).addEventListener('click', () => block.remove());
-  $('#exercise-rows').appendChild(block);
-  return block;
+// Typical burn shown in search results so you can compare activities.
+function burnPreview(e) {
+  const kg = M.weightKgOn() || 70;
+  const sample = e.kind === 'strength' ? { sets: 3, reps: 10 } : e.kind === 'distance' ? { distance: 1 } : { minutes: 30 };
+  const est = M.activityCalories({ name: e.name, kind: e.kind, ...sample }, todayISO());
+  const label = e.kind === 'strength' ? '3×10' : e.kind === 'distance' ? `per ${units().dist}` : '30 min';
+  return kg ? `<b>~${kcal(est)}</b> kcal<br>${label}` : '';
 }
 
-function setWorkoutType(type) {
-  workoutType = type;
-  $$('#wo-type button').forEach((b) => b.classList.toggle('active', b.dataset.type === type));
-  $('#strength-fields').hidden = type !== 'strength';
-  $('#cardio-fields').hidden = type !== 'cardio';
+function addActivity(def) {
+  const a = { key: uid(), name: def.name, kind: def.kind, group: def.group || 'Custom', custom: !!def.custom };
+  const last = I.lastTimeFor(def.name);
+  if (def.kind === 'strength') Object.assign(a, { sets: last?.sets ?? 3, reps: last?.reps ?? 10, weight: def.bodyweight ? null : last?.weight ?? null });
+  else if (def.kind === 'distance') Object.assign(a, { distance: last?.distance ?? null, minutes: null });
+  else Object.assign(a, { minutes: last?.minutes ?? 30 });
+  a.last = last;
+  activities.push(a);
+  renderActivityRows();
+  const first = $(`[data-act="${a.key}"] input`);
+  if (first) { first.focus(); first.select(); }
+}
+
+function activityInputs(a) {
+  const f = (field, label, ph, step = 1) =>
+    `<label>${label}<input type="number" min="0" step="${step}" data-field="${field}" value="${a[field] ?? ''}" placeholder="${ph}" /></label>`;
+  if (a.kind === 'strength') return f('sets', 'Sets', 3) + f('reps', 'Reps', 10) + f('weight', `Weight (${units().weight})`, 'optional', 0.5);
+  if (a.kind === 'distance') return f('distance', `Distance (${units().dist})`, '3.1', 0.01) + f('minutes', 'Minutes', 'optional');
+  return f('minutes', 'Minutes', 30);
+}
+
+function renderActivityRows() {
+  $('#activity-empty').hidden = activities.length > 0;
+  $('#activity-rows').innerHTML = activities.map((a) => `<div class="activity" data-act="${a.key}">
+      <div class="activity-name">${typeIcon(a.kind === 'strength' ? 'strength' : 'cardio')}
+        <div><div class="title">${esc(a.name)}</div><div class="sub">${esc(a.group)}</div></div></div>
+      <div class="activity-inputs">${activityInputs(a)}</div>
+      <div class="activity-burn"><span class="burn-val"></span> <button type="button" class="icon-btn del" data-remove="${a.key}" title="Remove">${icon('x', 15)}</button></div>
+      <div class="last-time">${a.last ? `Last time (${relativeDay(a.last.date)}): ${esc(describeExercise(a.last))}` : ''}</div>
+    </div>`).join('');
+  updateBurns();
+}
+
+function updateBurns() {
+  const date = $('#wo-date').value || todayISO();
+  let total = 0;
+  for (const a of activities) {
+    a.calories = M.activityCalories(a, date);
+    total += a.calories;
+    const el = $(`[data-act="${a.key}"] .burn-val`);
+    if (el) el.innerHTML = a.calories ? `≈ ${kcal(a.calories)} <small>kcal</small>` : '<small>–</small>';
+  }
+  const box = $('#burn-total');
+  box.hidden = !activities.length;
+  const kg = M.weightKgOn(date);
+  const basis = kg
+    ? `Based on your weight of ${fmtNum(round1(M.fromKg(kg)), 1)} ${units().weight}`
+    : `<span class="bad">Log your weight for accurate estimates (using ${units().weight === 'kg' ? '70 kg' : '154 lb'} for now)</span>`;
+  box.innerHTML = `<span>${icon('flame', 18)} Estimated burn <b>≈ ${kcal(total)} kcal</b></span><span class="muted small">${basis}</span>`;
 }
 
 function resetWorkoutForm() {
   $('#workout-form').reset();
   $('#wo-date').value = todayISO();
-  $('#exercise-rows').innerHTML = '';
-  addExerciseRow();
-  setWorkoutType(workoutType);
+  activities = [];
+  renderActivityRows();
 }
 
 /* ================= Nutrition ================= */
@@ -322,6 +380,95 @@ function macroBar(el, { label, value, target, unit, cls = '' }) {
   $$('[data-goto]', el).forEach((b) => b.addEventListener('click', () => showView(b.dataset.goto)));
 }
 
+// Foods you've entered yourself become searchable too.
+function customFoods() {
+  const known = new Set(FOODS.map((f) => f.name.toLowerCase()));
+  const seen = new Map();
+  for (const m of [...state.meals].reverse()) {
+    const key = m.name.toLowerCase();
+    if (known.has(key) || seen.has(key)) continue;
+    const s = m.servings || 1;
+    seen.set(key, { name: m.name, serving: m.serving || '1 serving', kcal: m.calories / s, protein: (m.protein || 0) / s,
+      carbs: m.carbs != null ? m.carbs / s : null, fat: m.fat != null ? m.fat / s : null, aliases: 'my food', group: 'My foods', boost: 3 });
+  }
+  return [...seen.values()];
+}
+
+function setupFoodSearch() {
+  searchBox($('#food-search'), {
+    search: (q) => rank([...customFoods(), ...FOODS], q, { limit: 8, extra: (f) => f.group }),
+    render: (f) => `<div class="grow"><div class="title">${esc(f.name)}</div><div class="sub">${esc(f.serving)}${f.group === 'My foods' ? ' · my food' : ''}</div></div>
+      <div class="right"><b>${kcal(f.kcal)}</b> kcal<br>${fmtNum(f.protein)}g protein</div>`,
+    onPick: (f) => { pickedFood = { ...f, servings: 1 }; renderPickedFood(); },
+    custom: (q) => `${icon('plus', 16)} Enter “${q}” manually`,
+    onCustom: (q) => { pickedFood = { custom: true, name: q, servings: 1 }; renderPickedFood(); },
+  });
+}
+
+function renderPickedFood() {
+  const box = $('#food-picked');
+  box.hidden = !pickedFood;
+  if (!pickedFood) return;
+  const f = pickedFood;
+  if (f.custom) {
+    box.innerHTML = `<div class="fp-head"><div class="fp-title">Add a food manually</div><button type="button" class="icon-btn" data-fp-cancel title="Cancel">${icon('x', 15)}</button></div>
+      <div class="fp-row">
+        <label>Name <input type="text" class="wide" id="fp-name" value="${esc(f.name)}" /></label>
+        <label>Calories <input type="number" min="0" id="fp-cal" placeholder="350" /></label>
+        <label>Protein (g) <input type="number" min="0" id="fp-pro" placeholder="optional" /></label>
+        <label>Carbs (g) <input type="number" min="0" id="fp-carb" placeholder="optional" /></label>
+        <label>Fat (g) <input type="number" min="0" id="fp-fat" placeholder="optional" /></label>
+        <button type="button" class="btn primary" data-fp-add>${icon('plus', 16)}Add</button>
+      </div>`;
+    $('#fp-cal').focus();
+    return;
+  }
+  box.innerHTML = `<div class="fp-head">
+      <div><div class="fp-title">${esc(f.name)}</div><div class="muted small">1 serving = ${esc(f.serving)}</div></div>
+      <button type="button" class="icon-btn" data-fp-cancel title="Cancel">${icon('x', 15)}</button></div>
+    <div class="fp-row">
+      <div class="field"><span class="field-label">Servings</span>
+        <span class="stepper"><button type="button" data-step="-0.5" aria-label="Fewer servings">−</button><input type="number" id="fp-servings" aria-label="Servings" min="0.25" step="0.25" value="${f.servings}" /><button type="button" data-step="0.5" aria-label="More servings">+</button></span>
+      </div>
+      <div class="macro-pills" id="fp-macros"></div>
+      <button type="button" class="btn primary" data-fp-add>${icon('plus', 16)}Add</button>
+    </div>`;
+  updatePickedMacros();
+  $('#fp-servings').select();
+}
+
+function updatePickedMacros() {
+  const f = pickedFood;
+  if (!f || f.custom) return;
+  const s = num($('#fp-servings').value) || 0;
+  f.servings = s;
+  const pill = (label, v, unit = 'g') => `<span class="pill">${label} <b>${fmtNum(Math.round(v))}${unit}</b></span>`;
+  $('#fp-macros').innerHTML = pill('', f.kcal * s, ' kcal').replace('pill"> ', 'pill">')
+    + pill('Protein', f.protein * s) + (f.carbs != null ? pill('Carbs', f.carbs * s) : '') + (f.fat != null ? pill('Fat', f.fat * s) : '');
+}
+
+async function addPickedFood() {
+  const f = pickedFood;
+  if (!f) return;
+  let meal;
+  if (f.custom) {
+    const name = $('#fp-name').value.trim();
+    const calories = num($('#fp-cal').value);
+    if (!name || calories == null) return toast('Enter a name and calories', 'x');
+    meal = { name, serving: '1 serving', servings: 1, calories, protein: num($('#fp-pro').value), carbs: num($('#fp-carb').value), fat: num($('#fp-fat').value) };
+  } else {
+    const s = f.servings;
+    if (!s) return toast('Enter how many servings', 'x');
+    const r = (v) => (v == null ? null : Math.round(v * s * 10) / 10);
+    meal = { name: f.name, serving: f.serving, servings: s, calories: Math.round(f.kcal * s), protein: r(f.protein), carbs: r(f.carbs), fat: r(f.fat) };
+  }
+  state.meals.push({ id: uid(), date: nutDate, ...meal });
+  pickedFood = null;
+  renderPickedFood();
+  $('#food-search').focus();
+  await commit(`Added ${meal.name} (${kcal(meal.calories)} kcal)`);
+}
+
 function renderNutrition() {
   const p = state.profile;
   $('#nut-date').value = nutDate;
@@ -335,28 +482,34 @@ function renderNutrition() {
 
   const meals = state.meals.filter((m) => m.date === nutDate);
   $('#meal-empty').hidden = meals.length > 0;
-  $('#meal-list').innerHTML = meals.map((m) => `<li>
-    <span class="name">${esc(m.name)}</span>
-    <span class="vals">${fmtNum(m.calories)} kcal${m.protein != null ? ` · ${fmtNum(m.protein)}g protein` : ''}</span>
-    <button class="icon-btn del" data-del-meal="${esc(m.id)}" title="Delete">${icon('x', 15)}</button>
-  </li>`).join('');
+  $('#meal-list').innerHTML = meals.map((m) => {
+    const amount = m.serving ? `${m.servings && m.servings !== 1 ? `${fmtNum(m.servings, 2)} × ` : ''}${esc(m.serving)}` : '';
+    const macros = [m.protein != null ? `${fmtNum(m.protein)}g P` : '', m.carbs != null ? `${fmtNum(m.carbs)}g C` : '', m.fat != null ? `${fmtNum(m.fat)}g F` : ''].filter(Boolean).join(' · ');
+    return `<li>
+      <span class="name">${esc(m.name)}${amount ? `<div class="muted small">${amount}</div>` : ''}</span>
+      <span class="vals"><b>${kcal(m.calories)}</b> kcal${macros ? `<div class="small">${macros}</div>` : ''}</span>
+      <button class="icon-btn del" data-del-meal="${esc(m.id)}" title="Delete">${icon('x', 15)}</button>
+    </li>`;
+  }).join('');
 
   const foods = I.recentFoods();
   $('#quick-foods').innerHTML = foods.length
     ? `<span class="muted small chips-label">Quick add:</span>` + foods.map((f) =>
-      `<button type="button" class="chip" data-food="${esc(f.id)}">${esc(f.name)}<small>${fmtNum(f.calories)}</small></button>`).join('')
+      `<button type="button" class="chip" data-food="${esc(f.id)}">${esc(f.name)}<small>${kcal(f.calories)}</small></button>`).join('')
     : '';
-  $('#food-names').innerHTML = foods.map((f) => `<option value="${esc(f.name)}"></option>`).join('');
 
   const avg = I.avgCalories(7);
   const ms = I.mealStreak();
   const mini = (label, value, sub = '') => `<div class="mini-stat"><div class="label">${label}</div><div class="value">${value}</div>${sub ? `<div class="muted small">${sub}</div>` : ''}</div>`;
+  const bal = M.energyBalance(nutDate);
   $('#nut-averages').innerHTML = [
-    mini('Avg calories / day', avg ? `${fmtNum(avg.calories)} <small>kcal</small>` : '–',
-      avg && p.calorieTarget ? (avg.calories <= p.calorieTarget ? `<span class="good">${fmtNum(p.calorieTarget - avg.calories)} under target</span>` : `<span class="bad">${fmtNum(avg.calories - p.calorieTarget)} over target</span>`) : ''),
+    bal.net != null ? mini(`Net calories (${['Today', 'Yesterday'].includes(rel) ? rel.toLowerCase() : 'this day'})`,
+      `<span class="${bal.net < 0 ? 'good' : 'bad'}">${signed(Math.round(bal.net), 0)}</span> <small>kcal</small>`,
+      `${kcal(bal.eaten)} eaten − ${kcal(bal.base)} daily burn − ${kcal(bal.exercise)} workouts`) : '',
+    mini('Avg calories / day', avg ? `${kcal(avg.calories)} <small>kcal</small>` : '–',
+      avg && p.calorieTarget ? (avg.calories <= p.calorieTarget ? `<span class="good">${kcal(p.calorieTarget - avg.calories)} under target</span>` : `<span class="bad">${kcal(avg.calories - p.calorieTarget)} over target</span>`) : ''),
     mini('Avg protein / day', avg ? `${fmtNum(avg.protein)} <small>g</small>` : '–', p.proteinTarget ? `Target ${p.proteinTarget}g` : ''),
-    mini('Days logged', `${avg ? avg.days : 0} <small>/ 7</small>`),
-    mini('Logging streak', `${ms} <small>day${ms === 1 ? '' : 's'}</small>`),
+    mini('Logging streak', `${ms} <small>day${ms === 1 ? '' : 's'}</small>`, `${avg ? avg.days : 0} of the last 7 days logged`),
   ].join('');
 
   const hist = I.nutritionHistory(14);
@@ -367,8 +520,8 @@ function renderNutrition() {
       label: fmtDate(d.date, { weekday: 'narrow' }) + ' ' + parseISO(d.date).getDate(),
       color: p.calorieTarget && d.calories > p.calorieTarget ? '--danger' : d.date === nutDate ? '--accent-2' : '--accent',
     })),
-    hLines: p.calorieTarget ? [{ v: p.calorieTarget, color: '--goal', label: `Target ${fmtNum(p.calorieTarget)}` }] : [],
-    tip: (i) => `<b>${fmtDate(hist[i].date, { weekday: 'short', month: 'short', day: 'numeric' })}</b>${fmtNum(hist[i].calories)} kcal · ${fmtNum(hist[i].protein)}g protein<br><span class="muted">Click to open this day</span>`,
+    hLines: p.calorieTarget ? [{ v: p.calorieTarget, color: '--goal', label: `Target ${kcal(p.calorieTarget)}` }] : [],
+    tip: (i) => `<b>${fmtDate(hist[i].date, { weekday: 'short', month: 'short', day: 'numeric' })}</b>${kcal(hist[i].calories)} kcal · ${fmtNum(hist[i].protein)}g protein<br><span class="muted">Click to open this day</span>`,
   });
   $('#cal-chart')._days = hist.map((d) => d.date);
 }
@@ -384,8 +537,7 @@ function renderProgress() {
   const proj = I.projection();
   const lost = p.startWeight != null && cur != null ? p.startWeight - cur : null;
   const monthStart = todayISO().slice(0, 8) + '01';
-  const monthWorkouts = state.workouts.filter((w) => w.date >= monthStart).length;
-  const cal = I.avgCalories(7);
+  const monthWorkouts = state.workouts.filter((w) => w.date >= monthStart);
 
   const card = (title, value, text, ico, tone = '') => `<div class="card stat insight">
     <div class="stat-top"><span>${title}</span><span class="stat-icon ${tone}">${icon(ico, 16)}</span></div>
@@ -410,12 +562,14 @@ function renderProgress() {
     card('Projected goal date', projVal, projText, 'calendar', 'goal'),
     card(lost != null && lost < 0 ? 'Total gained' : 'Total lost', lost == null ? '–' : W(Math.abs(lost)),
       lost != null && p.startWeight ? `${fmtNum((Math.abs(lost) / p.startWeight) * 100, 1)}% of your starting weight.` : 'Set your starting weight in Settings.', 'trendDown', 'line'),
-    card('Workouts', `${state.workouts.length} <small>total</small>`, `${monthWorkouts} this month · ${I.weekStreak()}-week streak hitting your goal of ${p.weeklyWorkoutGoal}/week.`, 'dumbbell'),
-    card('Avg calories (7 days)', cal ? `${fmtNum(cal.calories)} <small>kcal</small>` : '–',
-      cal ? (p.calorieTarget ? `Target is ${fmtNum(p.calorieTarget)}. Logged ${cal.days} of the last 7 days.` : `Logged ${cal.days} of the last 7 days.`) : 'Log meals on the Nutrition page.', 'food', 'goal'),
+    card('Workouts', `${state.workouts.length} <small>total</small>`, `${monthWorkouts.length} this month · ${I.weekStreak()}-week streak hitting your goal of ${p.weeklyWorkoutGoal}/week.`, 'dumbbell'),
+    card('Calories burned', `${kcal(M.totalBurned())} <small>kcal</small>`,
+      `${kcal(sum(monthWorkouts.map(M.workoutCalories)))} kcal this month from workouts. That’s about ${fmtNum(M.totalBurned() / (u === 'kg' ? 7700 : 3500), 1)} ${u} of fat.`, 'flame', 'goal'),
   ].join('');
 
-  renderMeasurements();
+  renderBodyMetrics();
+  renderEnergyBalance();
+  renderMacroSplit();
 
   const ach = I.achievements();
   const earned = ach.filter((a) => a.earned).length;
@@ -423,36 +577,121 @@ function renderProgress() {
   $('#ach-grid').innerHTML = [...ach.filter((a) => a.earned), ...ach.filter((a) => !a.earned)].map(achCard).join('');
 }
 
-function renderMeasurements() {
-  const len = units().len;
-  if (!$('#measure-inputs').children.length || $('#measure-inputs').dataset.unit !== len) {
-    $('#measure-inputs').dataset.unit = len;
-    $('#measure-inputs').innerHTML = MEASUREMENT_FIELDS.map(([k, label]) =>
-      `<label>${label} (${len}) <input type="number" step="0.1" min="0" data-m="${k}" /></label>`).join('');
+function renderBodyMetrics() {
+  const p = state.profile;
+  const u = units().weight;
+  const el = $('#body-metrics');
+  const setupNote = (msg) => `<div class="setup-hint">${icon('target', 20)}<div>${msg} <button class="link-btn" data-goto="settings">Open Settings</button></div></div>`;
+  if (!p.heightCm) {
+    el.innerHTML = setupNote('Add your height in Settings to see your BMI and healthy weight range. Add age and sex too for metabolism and calorie targets.');
+    return bindGoto(el);
   }
-  if (!$('#m-date').value) $('#m-date').value = todayISO();
+  const bmi = M.bmi();
+  const cat = M.bmiCategory(bmi);
+  const goalBmi = p.goalWeight != null ? M.bmi(M.toKg(p.goalWeight)) : null;
+  const pos = (b) => `${Math.min(100, Math.max(0, ((b - 15) / 25) * 100))}%`;
+  const range = M.healthyRangeKg();
+  const bmr = M.bmr();
+  const tdee = M.tdee();
+  const sug = M.suggestedCalories();
+  const bf = M.bodyFatEstimate();
+  const metric = (label, value, text = '', extra = '') => `<div class="metric"><div class="label">${label}</div><div class="value">${value}</div>${text ? `<p>${text}</p>` : ''}${extra}</div>`;
 
-  const list = [...state.measurements].sort((a, b) => b.date.localeCompare(a.date));
-  $('#measure-empty').hidden = list.length > 0;
-  if (!list.length) { $('#measure-table').innerHTML = ''; return; }
-  const used = MEASUREMENT_FIELDS.filter(([k]) => list.some((m) => m[k] != null));
-  const head = `<thead><tr><th>Date</th>${used.map(([, l]) => `<th>${l}</th>`).join('')}<th></th></tr></thead>`;
-  let change = '';
-  if (list.length > 1) {
-    const first = list[list.length - 1], last = list[0];
-    change = `<tr><td><b>Change</b></td>${used.map(([k, , goodDir]) => {
-      if (first[k] == null || last[k] == null) return '<td>–</td>';
-      const d = round1(last[k] - first[k]);
-      const tone = !d || !goodDir ? 'muted' : Math.sign(d) === goodDir ? 'down' : 'up'; // green = progress
-      return `<td class="${tone}"><b>${signed(d)}</b></td>`;
-    }).join('')}<td></td></tr>`;
+  el.innerHTML = `
+    <div class="bmi-wrap">
+      <div>
+        <div class="muted small">Body Mass Index</div>
+        <div class="bmi-big">${bmi != null ? fmtNum(bmi, 1) : '–'}</div>
+        ${cat ? `<span class="bmi-cat ${cat.tone}">${cat.label}</span>` : ''}
+      </div>
+      <div>
+        <div class="bmi-track">
+          <div class="bmi-scale"><span class="z1"></span><span class="z2"></span><span class="z3"></span><span class="z4"></span></div>
+          ${goalBmi != null ? `<div class="bmi-marker goal" data-pos="${pos(goalBmi)}" title="Goal BMI ${fmtNum(goalBmi, 1)}"></div>` : ''}
+          ${bmi != null ? `<div class="bmi-marker" data-pos="${pos(bmi)}" title="Your BMI ${fmtNum(bmi, 1)}"></div>` : ''}
+        </div>
+        <div class="bmi-ticks"><span data-pos="${pos(18.5)}">18.5</span><span data-pos="${pos(25)}">25</span><span data-pos="${pos(30)}">30</span></div>
+        <p class="muted small">BMI is a quick screening number from height and weight. It doesn’t account for muscle, so lifters often read higher.${goalBmi != null ? ` At your goal weight your BMI would be <b>${fmtNum(goalBmi, 1)}</b> (${M.bmiCategory(goalBmi).label.toLowerCase()}).` : ''}</p>
+      </div>
+    </div>
+    <div class="metric-grid">
+      ${metric('Healthy weight range', range ? `${fmtNum(Math.round(M.fromKg(range[0])))}–${fmtNum(Math.round(M.fromKg(range[1])))} <small>${u}</small>` : '–', `BMI 18.5–24.9 at ${M.heightText()}`)}
+      ${metric('Resting burn (BMR)', bmr ? `${kcal(bmr)} <small>kcal/day</small>` : '–', bmr ? 'Calories your body uses at complete rest.' : 'Needs age and sex in Settings.')}
+      ${metric('Total daily burn (TDEE)', tdee ? `${kcal(tdee)} <small>kcal/day</small>` : '–', tdee ? `Daily activity plus your workouts (avg ${kcal(M.avgExerciseBurn())} kcal/day over 2 weeks).` : 'Needs age and sex in Settings.')}
+      ${metric('Suggested calorie target', sug ? `${kcal(sug.target)} <small>kcal/day</small>` : '–',
+        sug ? `To lose about ${M.paceText(p.pace || 'moderate')} (${M.PACE[p.pace || 'moderate'].label.toLowerCase()} pace).${sug.floored ? ' Raised to a safe minimum.' : ''}` : 'Needs age and sex in Settings.',
+        sug && sug.target !== p.calorieTarget ? `<button class="btn" data-use-cal="${sug.target}">Use as my target</button>` : sug ? '<p class="good">This is your current target.</p>' : '')}
+      ${metric('Estimated body fat', bf != null ? `${fmtNum(bf, 1)}<small>%</small>` : '–', bf != null ? 'Rough estimate from BMI, age and sex (±5%).' : 'Needs age and sex in Settings.')}
+      ${metric('Protein per body weight', I.dayTotals(todayISO()).protein && M.weightKgOn() ? `${fmtNum(I.dayTotals(todayISO()).protein / M.weightKgOn(), 2)} <small>g/kg today</small>` : '–', '1.6–2.2 g/kg helps keep muscle while losing fat.')}
+    </div>`;
+  // positions are set from JS because the CSP blocks inline style attributes
+  $$('[data-pos]', el).forEach((n) => (n.style.left = n.dataset.pos));
+  bindGoto(el);
+}
+
+function renderEnergyBalance() {
+  const el = $('#energy-balance');
+  const b = M.energyBalance();
+  if (b.base == null) {
+    el.innerHTML = '<div class="empty">Add your height, age and sex in Settings to see how many calories you burn each day.</div>';
+    return;
   }
-  const rows = list.map((m) => `<tr><td>${fmtShort(m.date)}</td>${used.map(([k]) => `<td>${m[k] == null ? '–' : fmtNum(round1(m[k]), 1)}</td>`).join('')}
-    <td><button class="icon-btn del" data-del-measure="${esc(m.id)}" title="Delete">${icon('x', 15)}</button></td></tr>`).join('');
-  $('#measure-table').innerHTML = `${head}<tbody>${change}${rows}</tbody>`;
+  const trend = M.balanceTrend(7);
+  const u = units().weight;
+  const rate = I.weeklyRate();
+  el.innerHTML = `<div class="balance-rows">
+      <div class="balance-row"><span>Eaten today</span><b>${kcal(b.eaten)} kcal</b></div>
+      <div class="balance-row"><span>Daily burn (BMR + activity)</span><span>− ${kcal(b.base)} kcal</span></div>
+      <div class="balance-row"><span>Workouts today</span><span>− ${kcal(b.exercise)} kcal</span></div>
+      <div class="balance-row total"><span>Net</span><span class="${b.net < 0 ? 'good' : 'bad'}">${signed(Math.round(b.net), 0)} kcal ${b.net < 0 ? 'deficit' : 'surplus'}</span></div>
+    </div>
+    ${!b.logged ? '<p class="muted small">No food logged today yet, so this only counts what you’ve burned.</p>' : ''}
+    ${trend ? `<p class="balance-note">Over ${trend.days} logged day${trend.days === 1 ? '' : 's'} this week you averaged a <b>${kcal(Math.abs(trend.avgNet))} kcal ${trend.avgNet < 0 ? 'deficit' : 'surplus'}</b>, which predicts <b>${signed(trend.perWeek)} ${u}/week</b>.
+      ${rate != null ? `Your scale trend is <b>${signed(rate)} ${u}/week</b>.` : ''} If these don't match, your logging or calorie estimates may be off.</p>` : ''}`;
+}
+
+function renderMacroSplit() {
+  const el = $('#macro-split');
+  const split = M.macroSplit(7);
+  if (!split) { el.innerHTML = '<div class="empty">Log foods from the search to see your protein / carbs / fat balance.</div>'; return; }
+  const t = I.dayTotals(todayISO());
+  el.innerHTML = `<div class="split-bar"><span class="split-p"></span><span class="split-c"></span><span class="split-f"></span></div>
+    <div class="split-legend">
+      <div><span>Protein</span><b>${Math.round(split.protein * 100)}%</b><span>${fmtNum(t.protein)}g today</span></div>
+      <div><span>Carbs</span><b>${Math.round(split.carbs * 100)}%</b><span>${fmtNum(t.carbs)}g today</span></div>
+      <div><span>Fat</span><b>${Math.round(split.fat * 100)}%</b><span>${fmtNum(t.fat)}g today</span></div>
+    </div>
+    <p class="muted small">Based on ${split.count} food${split.count === 1 ? '' : 's'} with full nutrition info (foods picked from search). For fat loss, many people aim for roughly 30–35% protein, 35–45% carbs and 25–30% fat.</p>`;
+  $('.split-p', el).style.flex = split.protein;
+  $('.split-c', el).style.flex = split.carbs;
+  $('.split-f', el).style.flex = split.fat;
+}
+
+function bindGoto(root) {
+  $$('[data-goto]', root).forEach((b) => b.addEventListener('click', () => showView(b.dataset.goto)));
 }
 
 /* ================= Settings ================= */
+function renderHeightInputs() {
+  const cm = state.profile.heightCm;
+  if (M.isMetric()) {
+    $('#height-inputs').innerHTML = `<input type="number" id="set-h-cm" min="100" max="250" step="1" value="${cm ? Math.round(cm) : ''}" placeholder="175" /> cm`;
+  } else {
+    const inches = cm ? cm / 2.54 : null;
+    const ft = inches ? Math.floor(Math.round(inches) / 12) : '';
+    const inch = inches ? Math.round(inches) % 12 : '';
+    $('#height-inputs').innerHTML = `<input type="number" id="set-h-ft" min="3" max="8" step="1" value="${ft}" placeholder="5" /> ft
+      <input type="number" id="set-h-in" min="0" max="11" step="1" value="${inch}" placeholder="10" /> in`;
+  }
+}
+
+function readHeightCm() {
+  if (M.isMetric()) return num($('#set-h-cm').value);
+  const ft = num($('#set-h-ft').value), inch = num($('#set-h-in').value);
+  if (ft == null && inch == null) return null;
+  return ((ft || 0) * 12 + (inch || 0)) * 2.54;
+}
+
 function fillSettings() {
   const p = state.profile;
   const r = (v) => (v == null ? '' : round1(v));
@@ -463,20 +702,30 @@ function fillSettings() {
   $('#set-weekly').value = p.weeklyWorkoutGoal ?? 3;
   $('#set-cal').value = p.calorieTarget ?? '';
   $('#set-pro').value = p.proteinTarget ?? '';
-  updateProteinHint();
+  $('#set-age').value = p.age ?? '';
+  $('#set-sex').value = p.sex ?? '';
+  $('#set-activity').innerHTML = Object.entries(M.ACTIVITY).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
+  $('#set-activity').value = p.activity || 'sedentary';
+  $('#set-pace').innerHTML = Object.entries(M.PACE).map(([k, v]) => `<option value="${k}">${v.label}: about ${M.paceText(k)}</option>`).join('');
+  $('#set-pace').value = p.pace || 'moderate';
+  renderHeightInputs();
+  updateSettingHints();
 }
 
-function updateProteinHint() {
+function updateSettingHints() {
   const goal = num($('#set-goal').value) ?? I.currentWeight();
-  if (!goal) { $('#protein-hint').textContent = ''; return; }
-  const lb = units().weight === 'kg' ? goal / 0.45359237 : goal;
-  $('#protein-hint').textContent = `Common guideline: about ${Math.round(lb * 0.7)}–${Math.round(lb * 1)}g (0.7–1g per lb of goal weight).`;
+  if (goal) {
+    const lb = M.isMetric() ? goal / 0.45359237 : goal;
+    $('#protein-hint').textContent = `Common guideline: about ${Math.round(lb * 0.7)}–${Math.round(lb * 1)}g (0.7–1g per lb of goal weight).`;
+  } else $('#protein-hint').textContent = '';
+  const sug = M.suggestedCalories();
+  $('#cal-hint').innerHTML = sug ? `Suggested: <b>${kcal(sug.target)}</b> kcal for your body info and pace.` : 'Fill in Body info below to get a suggestion.';
 }
 
 /* ================= Events ================= */
 function wireEvents() {
   $$('.nav-btn').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
-  $$('[data-goto]').forEach((b) => b.addEventListener('click', () => showView(b.dataset.goto)));
+  bindGoto(document);
   let resizeTimer;
   window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(renderCurrent, 60); });
 
@@ -512,36 +761,48 @@ function wireEvents() {
   });
 
   // ----- Workouts
-  $('#wo-type').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-type]');
-    if (b) setWorkoutType(b.dataset.type);
+  setupExerciseSearch();
+  $('#activity-rows').addEventListener('input', (e) => {
+    const field = e.target.dataset.field;
+    const row = e.target.closest('[data-act]');
+    if (!field || !row) return;
+    const a = activities.find((x) => x.key === row.dataset.act);
+    a[field] = num(e.target.value);
+    updateBurns();
   });
-  $('#add-exercise').addEventListener('click', () => $('.ex-name', addExerciseRow()).focus());
+  $('#activity-rows').addEventListener('click', (e) => {
+    const key = e.target.closest('[data-remove]')?.dataset.remove;
+    if (!key) return;
+    activities = activities.filter((a) => a.key !== key);
+    renderActivityRows();
+  });
+  $('#wo-date').addEventListener('change', updateBurns);
   $('#workout-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const exercises = workoutType !== 'strength' ? [] : $$('.exercise-block').map((b) => ({
-      name: $('.ex-name', b).value.trim(),
-      sets: num($('.ex-sets', b).value),
-      reps: num($('.ex-reps', b).value),
-      weight: num($('.ex-weight', b).value),
-    })).filter((ex) => ex.name);
-    const prsBefore = I.personalRecords();
-    const fallback = { strength: 'Strength workout', cardio: 'Cardio', other: 'Workout' }[workoutType];
-    state.workouts.push({
-      id: uid(),
-      date: $('#wo-date').value || todayISO(),
-      type: workoutType,
-      title: $('#wo-title').value.trim() || fallback,
-      duration: num($('#wo-duration').value),
-      distance: workoutType === 'cardio' ? num($('#wo-distance').value) : null,
-      exercises,
-      notes: $('#wo-notes').value.trim(),
+    if (!activities.length) { toast('Add at least one exercise', 'x'); $('#ex-search').focus(); return; }
+    updateBurns();
+    const exercises = activities.map((a) => {
+      const ex = { name: a.name, kind: a.kind, calories: Math.round(a.calories || 0) };
+      if (a.kind === 'strength') Object.assign(ex, { sets: a.sets, reps: a.reps, weight: a.weight });
+      if (a.kind === 'distance') Object.assign(ex, { distance: a.distance, minutes: a.minutes });
+      if (a.kind === 'time') Object.assign(ex, { minutes: a.minutes });
+      return ex;
     });
-    const newPRs = exercises.filter((ex) => ex.weight != null && !prsBefore.some((r) =>
-      r.name.toLowerCase() === ex.name.toLowerCase() && r.weight >= ex.weight)
-      && prsBefore.some((r) => r.name.toLowerCase() === ex.name.toLowerCase()));
+    const kinds = new Set(exercises.map((x) => (x.kind === 'strength' ? 'strength' : 'cardio')));
+    const type = kinds.size > 1 ? 'mixed' : [...kinds][0];
+    const prsBefore = I.personalRecords();
+    const title = $('#wo-title').value.trim()
+      || (exercises.length === 1 ? exercises[0].name : type === 'strength' ? 'Strength workout' : type === 'cardio' ? 'Cardio' : 'Workout');
+    const calories = sum(exercises.map((x) => x.calories));
+    state.workouts.push({
+      id: uid(), date: $('#wo-date').value || todayISO(), type, title,
+      duration: num($('#wo-duration').value), exercises, calories, notes: $('#wo-notes').value.trim(),
+    });
+    const newPRs = exercises.filter((ex) => ex.weight != null
+      && prsBefore.some((r) => r.name.toLowerCase() === ex.name.toLowerCase())
+      && !prsBefore.some((r) => r.name.toLowerCase() === ex.name.toLowerCase() && r.weight >= ex.weight));
     resetWorkoutForm();
-    await commit(newPRs.length ? `New PR: ${newPRs.map((x) => x.name).join(', ')}!` : 'Workout saved');
+    await commit(newPRs.length ? `New PR: ${newPRs.map((x) => x.name).join(', ')}! (${kcal(calories)} kcal burned)` : `Workout saved: about ${kcal(calories)} kcal burned`);
   });
   $('#workout-list').addEventListener('click', async (e) => {
     const id = e.target.closest('[data-del-workout]')?.dataset.delWorkout;
@@ -551,31 +812,28 @@ function wireEvents() {
   });
 
   // ----- Nutrition
+  setupFoodSearch();
+  $('#food-picked').addEventListener('input', (e) => { if (e.target.id === 'fp-servings') updatePickedMacros(); });
+  $('#food-picked').addEventListener('click', (e) => {
+    if (e.target.closest('[data-fp-cancel]')) { pickedFood = null; renderPickedFood(); return; }
+    if (e.target.closest('[data-fp-add]')) { addPickedFood(); return; }
+    const step = e.target.closest('[data-step]')?.dataset.step;
+    if (step) {
+      const inp = $('#fp-servings');
+      inp.value = Math.max(0.25, (num(inp.value) || 0) + +step);
+      updatePickedMacros();
+    }
+  });
+  $('#food-picked').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addPickedFood(); } });
   $('#day-prev').addEventListener('click', () => { nutDate = addDays(nutDate, -1); renderNutrition(); });
   $('#day-next').addEventListener('click', () => { if (nutDate < todayISO()) { nutDate = addDays(nutDate, 1); renderNutrition(); } });
   $('#nut-date').addEventListener('change', (e) => { if (e.target.value) { nutDate = e.target.value; renderNutrition(); } });
-  $('#meal-name').addEventListener('change', () => {
-    const match = I.recentFoods(50).find((f) => f.name.toLowerCase() === $('#meal-name').value.trim().toLowerCase());
-    if (match && !$('#meal-cal').value) {
-      $('#meal-cal').value = match.calories ?? '';
-      $('#meal-pro').value = match.protein ?? '';
-    }
-  });
-  $('#meal-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const name = $('#meal-name').value.trim();
-    const calories = num($('#meal-cal').value);
-    if (!name || calories == null) return;
-    state.meals.push({ id: uid(), date: nutDate, name, calories, protein: num($('#meal-pro').value) });
-    $('#meal-form').reset();
-    $('#meal-name').focus();
-    await commit('Added');
-  });
   $('#quick-foods').addEventListener('click', async (e) => {
     const id = e.target.closest('[data-food]')?.dataset.food;
     const f = state.meals.find((m) => m.id === id);
     if (!f) return;
-    state.meals.push({ id: uid(), date: nutDate, name: f.name, calories: f.calories, protein: f.protein });
+    const { id: _old, date: _d, ...rest } = f;
+    state.meals.push({ ...rest, id: uid(), date: nutDate });
     await commit(`Added ${f.name}`);
   });
   $('#meal-list').addEventListener('click', async (e) => {
@@ -589,31 +847,22 @@ function wireEvents() {
     if (c._chart && c._chart.hover >= 0) { nutDate = c._days[c._chart.hover]; renderNutrition(); }
   });
 
-  // ----- Measurements
-  $('#measure-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const entry = { id: uid(), date: $('#m-date').value || todayISO() };
-    let any = false;
-    $$('[data-m]').forEach((inp) => { entry[inp.dataset.m] = num(inp.value); if (entry[inp.dataset.m] != null) any = true; });
-    if (!any) return toast('Enter at least one measurement', 'x');
-    state.measurements = state.measurements.filter((m) => m.date !== entry.date);
-    state.measurements.push(entry);
-    $$('[data-m]').forEach((inp) => (inp.value = ''));
-    await commit('Measurements saved');
-  });
-  $('#measure-table').addEventListener('click', async (e) => {
-    const id = e.target.closest('[data-del-measure]')?.dataset.delMeasure;
-    if (!id || !confirm('Delete these measurements?')) return;
-    state.measurements = state.measurements.filter((m) => m.id !== id);
-    await commit('Deleted');
+  // ----- Progress
+  $('#body-metrics').addEventListener('click', async (e) => {
+    const v = e.target.closest('[data-use-cal]')?.dataset.useCal;
+    if (!v) return;
+    state.profile.calorieTarget = +v;
+    await commit(`Calorie target set to ${kcal(+v)} kcal`);
   });
 
   // ----- Settings
-  $('#set-goal').addEventListener('input', updateProteinHint);
+  $('#set-goal').addEventListener('input', updateSettingHints);
   $('#set-units').addEventListener('change', async (e) => {
+    // keep a height you typed before switching, but don't overwrite the stored value with a rounded one
+    const h = readHeightCm();
+    if (h && Math.abs(h - (state.profile.heightCm || 0)) > 1.3) state.profile.heightCm = h;
     convertUnits(e.target.value);
     fillSettings();
-    $('#measure-inputs').innerHTML = '';
     await commit(`Switched to ${e.target.value === 'kg' ? 'metric' : 'imperial'} units`);
   });
   $('#settings-form').addEventListener('submit', async (e) => {
@@ -625,7 +874,13 @@ function wireEvents() {
     p.weeklyWorkoutGoal = Math.max(1, num($('#set-weekly').value) || 3);
     p.calorieTarget = num($('#set-cal').value);
     p.proteinTarget = num($('#set-pro').value);
+    p.heightCm = readHeightCm();
+    p.age = num($('#set-age').value);
+    p.sex = $('#set-sex').value || null;
+    p.activity = $('#set-activity').value;
+    p.pace = $('#set-pace').value;
     await commit('Settings saved');
+    updateSettingHints();
   });
   $('#export-btn').addEventListener('click', async () => {
     if (await window.api.exportData(state)) toast('Data exported', 'download');

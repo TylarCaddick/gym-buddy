@@ -125,34 +125,24 @@
 
       <form id="workout-form" class="card">
         <h2>Log a workout</h2>
-        <div class="type-picker" id="wo-type">
-          <button type="button" data-type="strength" class="active"><i data-icon="dumbbell"></i>Strength</button>
-          <button type="button" data-type="cardio"><i data-icon="flame"></i>Cardio</button>
-          <button type="button" data-type="other"><i data-icon="target"></i>Other</button>
-        </div>
         <div class="form-row">
           <label>Date <input type="date" id="wo-date" required /></label>
-          <label class="grow">Title <input type="text" id="wo-title" placeholder="e.g. Push day, Morning run" /></label>
-          <label class="sm">Minutes <input type="number" id="wo-duration" min="0" step="1" placeholder="45" /></label>
+          <label class="grow">Title (optional) <input type="text" id="wo-title" placeholder="e.g. Push day, Morning run" /></label>
+          <label class="sm">Total minutes <input type="number" id="wo-duration" min="0" step="1" placeholder="optional" /></label>
         </div>
 
-        <div id="strength-fields">
-          <div class="exercise-head">
-            <span>Exercise</span><span>Sets</span><span>Reps</span><span>Weight (<span class="u-weight">lb</span>)</span><span></span>
-          </div>
-          <div id="exercise-rows"></div>
-          <button type="button" id="add-exercise" class="btn ghost"><i data-icon="plus" data-size="16"></i>Add exercise</button>
+        <label class="block search-label" for="ex-search">Add an exercise or activity</label>
+        <div class="search-field">
+          <i data-icon="search"></i>
+          <input type="text" id="ex-search" placeholder="Search: bench press, running, basketball, burpees…" />
         </div>
 
-        <div id="cardio-fields" class="form-row" hidden>
-          <label>Distance (<span class="u-dist">mi</span>)
-            <input type="number" id="wo-distance" min="0" step="0.01" placeholder="3.1" />
-          </label>
-        </div>
+        <div id="activity-rows" class="activity-rows"></div>
+        <div id="activity-empty" class="empty">Search above to add exercises. Calories burned are estimated automatically from your body weight.</div>
+        <div id="burn-total" class="burn-total" hidden></div>
 
         <label class="block">Notes <textarea id="wo-notes" rows="2" placeholder="How did it feel?"></textarea></label>
         <button type="submit" class="btn primary">Save workout</button>
-        <datalist id="exercise-names"></datalist>
       </form>
 
       <div class="grid-2">
@@ -175,7 +165,7 @@
     <!-- ================= NUTRITION ================= -->
     <section id="view-nutrition" class="view">
       <header class="view-head">
-        <div><h1>Nutrition</h1><p class="muted">Track calories and protein. Protein helps keep muscle while you lose fat.</p></div>
+        <div><h1>Nutrition</h1><p class="muted">Search a food and pick how much. Calories and macros are filled in for you.</p></div>
         <div class="day-nav">
           <button class="icon-btn" id="day-prev" title="Previous day"><i data-icon="left"></i></button>
           <input type="date" id="nut-date" />
@@ -189,14 +179,15 @@
           <div class="macro" id="macro-cal"></div>
           <div class="macro" id="macro-pro"></div>
 
-          <form id="meal-form" class="form-row meal-form">
-            <label class="grow">Food <input type="text" id="meal-name" required placeholder="e.g. Chicken &amp; rice" list="food-names" /></label>
-            <label class="sm">Calories <input type="number" id="meal-cal" min="0" step="1" required placeholder="550" /></label>
-            <label class="sm">Protein (g) <input type="number" id="meal-pro" min="0" step="1" placeholder="40" /></label>
-            <button type="submit" class="btn primary"><i data-icon="plus" data-size="16"></i>Add</button>
-          </form>
-          <datalist id="food-names"></datalist>
-          <div class="chips" id="quick-foods"></div>
+          <div class="meal-add">
+            <label class="block search-label" for="food-search">Add food</label>
+            <div class="search-field">
+              <i data-icon="search"></i>
+              <input type="text" id="food-search" placeholder="Search foods: chicken breast, banana, pizza, latte…" />
+            </div>
+            <div id="food-picked" class="food-picked" hidden></div>
+            <div class="chips" id="quick-foods"></div>
+          </div>
 
           <ul id="meal-list" class="meal-list"></ul>
           <div id="meal-empty" class="empty">Nothing logged for this day yet.</div>
@@ -218,24 +209,23 @@
 
     <!-- ================= PROGRESS ================= -->
     <section id="view-progress" class="view">
-      <header class="view-head"><div><h1>Progress</h1><p class="muted">Insights from your data, body measurements, and achievements.</p></div></header>
+      <header class="view-head"><div><h1>Progress</h1><p class="muted">Insights, body metrics, energy balance, and achievements.</p></div></header>
 
       <div class="insights" id="insights"></div>
 
+      <div class="card">
+        <div class="card-head"><h2><i data-icon="target" data-size="16"></i> Body metrics</h2><button class="link-btn" data-goto="settings">Edit body info</button></div>
+        <div id="body-metrics"></div>
+      </div>
+
       <div class="grid-2">
         <div class="card">
-          <h2><i data-icon="ruler" data-size="16"></i> Body measurements</h2>
-          <p class="muted small">The scale doesn’t tell the whole story. Measure every 2–4 weeks.</p>
-          <form id="measure-form" class="measure-form">
-            <label>Date <input type="date" id="m-date" required /></label>
-            <div id="measure-inputs" class="measure-inputs"></div>
-            <button type="submit" class="btn primary">Save measurements</button>
-          </form>
+          <h2><i data-icon="flame" data-size="16"></i> Energy balance</h2>
+          <div id="energy-balance"></div>
         </div>
         <div class="card">
-          <h2>Measurement history</h2>
-          <div class="table-scroll"><table class="table" id="measure-table"></table></div>
-          <div id="measure-empty" class="empty">No measurements yet.</div>
+          <h2><i data-icon="food" data-size="16"></i> Macro split, last 7 days</h2>
+          <div id="macro-split"></div>
         </div>
       </div>
 
@@ -263,10 +253,23 @@
           <label>Goal weight (<span class="u-weight">lb</span>) <input type="number" id="set-goal" step="0.1" min="1" /></label>
           <label>Workouts per week <input type="number" id="set-weekly" min="1" max="14" step="1" /></label>
           <span></span>
-          <label>Daily calorie target <input type="number" id="set-cal" min="500" step="10" placeholder="e.g. 2000" /></label>
+          <label>Daily calorie target <input type="number" id="set-cal" min="500" step="10" placeholder="e.g. 2000" />
+            <span class="field-hint" id="cal-hint"></span>
+          </label>
           <label>Daily protein target (g) <input type="number" id="set-pro" min="0" step="1" placeholder="e.g. 150" />
             <span class="field-hint" id="protein-hint"></span>
           </label>
+        </div>
+        <h2>Body info</h2>
+        <p class="muted small">Used for BMI, calories burned at rest (BMR), and your suggested calorie target.</p>
+        <div class="settings-grid">
+          <label>Height <span id="height-inputs" class="height-inputs"></span></label>
+          <label>Age <input type="number" id="set-age" min="13" max="100" step="1" /></label>
+          <label>Sex (for metabolism formulas)
+            <select id="set-sex"><option value="">Select…</option><option value="male">Male</option><option value="female">Female</option></select>
+          </label>
+          <label>Daily activity, not counting workouts <select id="set-activity"></select></label>
+          <label>Weight-loss pace <select id="set-pace"></select></label>
         </div>
         <button type="submit" class="btn primary">Save settings</button>
       </form>
