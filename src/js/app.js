@@ -166,7 +166,7 @@ function renderDashboard() {
   const burned = M.burnedOn(todayISO());
   $('#today-rings').innerHTML = [
     ring(p.calorieTarget ? today.calories / p.calorieTarget : 0, {
-      color: p.calorieTarget && today.calories > p.calorieTarget ? 'var(--danger)' : 'var(--accent)',
+      color: calStatus(today.calories, p.calorieTarget) === 'over' ? 'var(--danger)' : 'var(--accent)',
       center: kcal(today.calories), sub: p.calorieTarget ? `/ ${kcal(p.calorieTarget)}` : 'kcal', label: 'Eaten' }),
     ring(burned / 500, { color: 'var(--warn)', center: kcal(burned), sub: 'kcal', label: 'Burned in workouts' }),
     ring(p.proteinTarget ? today.protein / p.proteinTarget : 0, {
@@ -520,11 +520,17 @@ function resetWorkoutForm() {
 }
 
 /* ================= Nutrition ================= */
-function macroBar(el, { label, value, target, unit, cls = '' }) {
-  const over = target && value > target;
+// Calorie counts are never exact, so within 50 kcal of your target counts as hitting it.
+const ON_TARGET_KCAL = 50;
+const calStatus = (value, target) =>
+  !target ? null : Math.abs(value - target) <= ON_TARGET_KCAL ? 'on' : value > target ? 'over' : 'under';
+
+function macroBar(el, { label, value, target, unit, cls = '', tolerance = 0 }) {
+  const over = target && value > target + tolerance;
+  const onTarget = target && tolerance && Math.abs(value - target) <= tolerance;
   const pct = target ? Math.min(1, value / target) : 0;
   let right = `${fmtNum(value)}${unit}`;
-  if (target) right += ` / ${fmtNum(target)}${unit} · ${over ? `${fmtNum(value - target)}${unit} over` : `${fmtNum(target - value)}${unit} left`}`;
+  if (target) right += ` / ${fmtNum(target)}${unit} · ${onTarget ? '<span class="good">on target</span>' : over ? `${fmtNum(value - target)}${unit} over` : `${fmtNum(target - value)}${unit} left`}`;
   else right += ' · <button class="link-btn" data-goto="settings">set a target</button>';
   el.className = `macro ${cls} ${over && cls !== 'protein' ? 'over' : ''}`;
   el.innerHTML = `<div class="macro-head"><b>${label}</b><span>${right}</span></div>
@@ -703,7 +709,7 @@ function renderNutrition() {
   $('#copy-prev').textContent = `Copy ${['Today', 'Yesterday'].includes(prevRel) ? prevRel.toLowerCase() : fmtDate(prevDate, { weekday: 'long' })}’s foods (${prevMeals.length})`;
 
   const totals = I.dayTotals(nutDate);
-  macroBar($('#macro-cal'), { label: 'Calories', value: totals.calories, target: p.calorieTarget, unit: ' kcal' });
+  macroBar($('#macro-cal'), { label: 'Calories', value: totals.calories, target: p.calorieTarget, unit: ' kcal', tolerance: ON_TARGET_KCAL });
   macroBar($('#macro-pro'), { label: 'Protein', value: totals.protein, target: p.proteinTarget, unit: 'g', cls: 'protein' });
 
   const meals = state.meals.filter((m) => m.date === nutDate);
@@ -736,7 +742,11 @@ function renderNutrition() {
       `<span class="${bal.net < 0 ? 'good' : 'bad'}">${signed(Math.round(bal.net), 0)}</span> <small>kcal</small>`,
       `${kcal(bal.eaten)} eaten − ${kcal(bal.base)} daily burn − ${kcal(bal.exercise)} workouts`) : '',
     mini('Avg calories / day', avg ? `${kcal(avg.calories)} <small>kcal</small>` : '–',
-      avg && p.calorieTarget ? (avg.calories <= p.calorieTarget ? `<span class="good">${kcal(p.calorieTarget - avg.calories)} under target</span>` : `<span class="bad">${kcal(avg.calories - p.calorieTarget)} over target</span>`) : ''),
+      avg && p.calorieTarget ? {
+        on: '<span class="good">On target</span>',
+        under: `<span class="good">${kcal(p.calorieTarget - avg.calories)} under target</span>`,
+        over: `<span class="bad">${kcal(avg.calories - p.calorieTarget)} over target</span>`,
+      }[calStatus(avg.calories, p.calorieTarget)] : ''),
     mini('Avg protein / day', avg ? `${fmtNum(avg.protein)} <small>g</small>` : '–', p.proteinTarget ? `Target ${p.proteinTarget}g` : ''),
     mini('Logging streak', `${ms} <small>day${ms === 1 ? '' : 's'}</small>`, `${avg ? avg.days : 0} of the last 7 days logged`),
   ].join('');
@@ -747,7 +757,7 @@ function renderNutrition() {
     bars: hist.map((d) => ({
       v: d.calories,
       label: fmtDate(d.date, { weekday: 'narrow' }) + ' ' + parseISO(d.date).getDate(),
-      color: p.calorieTarget && d.calories > p.calorieTarget ? '--danger' : d.date === nutDate ? '--accent-2' : '--accent',
+      color: calStatus(d.calories, p.calorieTarget) === 'over' ? '--danger' : d.date === nutDate ? '--accent-2' : '--accent',
     })),
     hLines: p.calorieTarget ? [{ v: p.calorieTarget, color: '--goal', label: `Target ${kcal(p.calorieTarget)}` }] : [],
     tip: (i) => `<b>${fmtDate(hist[i].date, { weekday: 'short', month: 'short', day: 'numeric' })}</b>${kcal(hist[i].calories)} kcal · ${fmtNum(hist[i].protein)}g protein<br><span class="muted">Click to open this day</span>`,
