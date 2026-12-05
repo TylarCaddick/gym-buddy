@@ -177,6 +177,30 @@ export function balanceTrend(days = 7) {
   return { avgNet, perWeek, days: rows.length };
 }
 
+/* ---------- Fat lost from your logged deficit ---------- */
+// About 3500 kcal per lb (7700 per kg) of body fat.
+export const kcalPerWeightUnit = () => (isMetric() ? 7700 : 3500);
+
+// Weight of fat a day's net calories adds up to. Positive = lost, negative = gained.
+export const fatFromNet = (net) => (net == null ? null : -net / kcalPerWeightUnit());
+
+// Fat lost since your latest weigh-in, from the days you logged food (that day included,
+// since most people weigh in before eating). Days without any food logged are skipped.
+export function fatSinceWeighIn() {
+  const sorted = [...state.weights].sort((a, b) => a.date.localeCompare(b.date));
+  const last = sorted[sorted.length - 1];
+  if (!last || baseBurn() == null) return null;
+  let net = 0, logged = 0, total = 0;
+  for (let d = last.date; d <= todayISO(); d = addDays(d, 1)) {
+    total++;
+    const b = energyBalance(d);
+    if (b.logged && b.net != null) { net += b.net; logged++; }
+  }
+  if (!logged) return { since: last.date, weight: last.value, logged, total, fat: 0, estimate: last.value };
+  const fat = fatFromNet(net);
+  return { since: last.date, weight: last.value, logged, total, net, fat, estimate: last.value - fat };
+}
+
 // Share of calories from protein / carbs / fat over the last `days` days.
 export function macroSplit(days = 7) {
   const from = addDays(todayISO(), -(days - 1));

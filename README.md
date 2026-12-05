@@ -16,7 +16,7 @@ A simple, private desktop app for tracking weight loss and workouts. Built with 
 - **Dashboard**: current weight, BMI, total lost, weekly rate, projected goal date, goal progress, and today's calories eaten, burned and protein
 - **Weight**: daily weigh-ins with an interactive trend chart, 7-day moving average, and goal line
 - **Body metrics**: BMI with a visual scale, healthy weight range, resting burn (BMR), total daily burn (TDEE), a suggested calorie target for your chosen pace, and an estimated body-fat percentage
-- **Energy balance**: calories eaten vs. burned each day, and whether your logged deficit matches what the scale shows
+- **Energy balance**: calories eaten vs. burned each day, about how much fat that adds up to (≈3500 kcal per lb), an estimated weight from what you've logged since your last weigh-in, and whether your logged deficit matches what the scale shows
 - **Macro split**: protein / carbs / fat percentages over the last week
 - **Goal journey (rewards)**: your path from starting weight to goal is split into levels (every 1, 2.5 or 5 lb, or any amount you like). A cartoon hot air balloon floats up a winding path in the sky as your weight moves toward your goal. Each level unlocks a reward you choose ("Pizza night", "New gym shirt"…) that you can claim. It works for bulking too.
 - **Progress**: insights and personal records

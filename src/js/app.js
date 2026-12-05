@@ -177,7 +177,7 @@ function renderDashboard() {
   $('#today-foot').innerHTML = `
     <span>${icon('dumbbell', 15)} <b>${wk}/${p.weeklyWorkoutGoal}</b> workouts this week</span>
     <span>${icon('flame', 15)} <b>${streak}</b> week streak</span>
-    ${bal.net != null && bal.logged ? `<span>Net today: <b class="${bal.net < 0 ? 'good' : 'bad'}">${signed(Math.round(bal.net), 0)}</b> kcal</span>` : ''}`;
+    ${bal.net != null && bal.logged ? `<span>Net today: <b class="${bal.net < 0 ? 'good' : 'bad'}">${signed(Math.round(bal.net), 0)}</b> kcal <span class="muted">(≈ ${fmtNum(Math.abs(M.fatFromNet(bal.net)), 2)} ${units().weight} fat ${bal.net < 0 ? 'lost' : 'gained'})</span></span>` : ''}`;
 
   // Recent workouts
   const recent = I.sortedWorkouts().slice(0, 5);
@@ -868,9 +868,32 @@ function renderEnergyBalance() {
       <div class="balance-row"><span>Workouts today</span><span>− ${kcal(b.exercise)} kcal</span></div>
       <div class="balance-row total"><span>Net</span><span class="${b.net < 0 ? 'good' : 'bad'}">${signed(Math.round(b.net), 0)} kcal ${b.net < 0 ? 'deficit' : 'surplus'}</span></div>
     </div>
-    ${!b.logged ? '<p class="muted small">No food logged today yet, so this only counts what you’ve burned.</p>' : ''}
+    ${!b.logged ? '<p class="muted small">No food logged today yet, so this only counts what you’ve burned.</p>' : fatTodayHtml(b.net)}
+    ${fatSinceHtml()}
     ${trend ? `<p class="balance-note">Over ${trend.days} logged day${trend.days === 1 ? '' : 's'} this week you averaged a <b>${kcal(Math.abs(trend.avgNet))} kcal ${trend.avgNet < 0 ? 'deficit' : 'surplus'}</b>, which predicts <b>${signed(trend.perWeek)} ${u}/week</b>.
       ${rate != null ? `Your scale trend is <b>${signed(rate)} ${u}/week</b>.` : ''} If these don't match, your logging or calorie estimates may be off.</p>` : ''}`;
+}
+
+// "≈ 0.21 lb of fat lost today"
+function fatTodayHtml(net) {
+  const fat = M.fatFromNet(net);
+  if (fat == null) return '';
+  const u = units().weight;
+  return `<p class="fat-today">≈ <b class="${fat >= 0 ? 'good' : 'bad'}">${fmtNum(Math.abs(fat), 2)} ${u}</b> of fat ${fat >= 0 ? 'lost' : 'gained'} today <span class="muted small">(if that’s everything you eat today)</span></p>`;
+}
+
+// Running estimate since your latest weigh-in.
+function fatSinceHtml() {
+  const f = M.fatSinceWeighIn();
+  if (!f || !f.logged) return '';
+  const u = units().weight;
+  const when = relativeDay(f.since).toLowerCase();
+  const days = f.logged === f.total ? `${f.logged} logged day${f.logged === 1 ? '' : 's'}` : `${f.logged} of ${f.total} days (days without food logged are skipped)`;
+  return `<div class="fat-since">
+    <div>Since your weigh-in ${/today|yesterday|ago$/.test(when) ? when : `on ${when}`} (<b>${fmtNum(round1(f.weight), 1)} ${u}</b>): about <b class="${f.fat >= 0 ? 'good' : 'bad'}">${fmtNum(Math.abs(f.fat), 2)} ${u}</b> of fat ${f.fat >= 0 ? 'lost' : 'gained'} over ${days}.</div>
+    <div class="fat-estimate">Estimated weight <b>≈ ${fmtNum(f.estimate, 1)} ${u}</b></div>
+    <p class="muted small">The scale can read 1–3 ${u} above or below this from water, salt and food, so compare it with your weekly trend, not single days.</p>
+  </div>`;
 }
 
 function renderMacroSplit() {

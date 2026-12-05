@@ -581,3 +581,10 @@ label.check input:disabled + span { opacity: .55; }
 .dj-level { color: var(--muted); }
 .dj-level b { color: var(--text); font-size: 22px; }
 .claim-dash { margin-top: 12px; }
+
+/* ---------- Fat lost estimates ---------- */
+.fat-today { margin: 10px 0 0; }
+.fat-since { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+.fat-since p { margin: 0; }
+.fat-estimate { font-size: 15px; }
+.fat-estimate b { font-size: 18px; }
