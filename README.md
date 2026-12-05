@@ -1,10 +1,12 @@
 # Gym Buddy
 
-A simple, private desktop app for tracking weight loss and workouts. Built with [Electron](https://www.electronjs.org/) and plain HTML, CSS and JavaScript. There is no account, no cloud and no tracking: your data stays on your computer.
+A simple, private desktop app for tracking weight loss and workouts. Built with [Electron](https://www.electronjs.org/) and plain HTML, CSS and JavaScript. There is no account, no cloud and no tracking: your data stays on your computer. (The one exception is optional online food search, which sends only the words or barcode you search for. See below.)
 
 ## Features
 
 - **Food search**: type a food like you would in Google ("chicken breast", "banana", "pizza"), pick it, choose how many servings, and calories, protein, carbs and fat are filled in. Includes ~155 common foods, including restaurant and fast-food items. Anything missing can be entered by hand, and it becomes searchable after that.
+- **Online food search and barcodes**: if a food isn't built in, choose "Search online" to look it up in [Open Food Facts](https://world.openfoodfacts.org/), a free database of millions of packaged and brand-name foods. You can also type a barcode number. Only your search text is sent, and nothing else about you leaves your computer.
+- **Daily reminders**: a notification to weigh in (default 8:00 AM) and to log food (default 8:00 PM), sent only if you haven't done it yet that day. Reminders still arrive when the window is closed, and turning on "Open at login" in Settings keeps them coming every day.
 - **Workout search with calorie-burn estimates**: search ~80 exercises and activities. Enter sets & reps for lifts, just distance for running/walking/cycling, or minutes for classes and sports. Calories burned are estimated from your body weight.
 - **Workout routines**: save any workout as a routine (e.g. "Push Day") and start it in one click. Weights come from your last session so you can keep progressing, and you can update the routine as it changes.
 - **My Plan**: enter your current weight, goal weight, height, age and sex to get a daily calorie target. It's a deficit if you're cutting, a surplus if you're bulking, or maintenance if you're at your goal. You also get protein/carb/fat targets, an estimated goal date, and food and fast-food picks for your goal that you can log in one click.
@@ -33,7 +35,7 @@ These are standard formulas, good for tracking trends. They are not medical advi
 | Calorie target | TDEE minus a deficit (cutting: 250–1000 kcal/day by pace) or plus a smaller surplus (bulking: 150–500 kcal/day), never below 1500 (men) / 1200 (women). 3500 kcal ≈ 1 lb, 7700 kcal ≈ 1 kg. |
 | Macro targets | Protein ~1 g per lb of goal weight when cutting, ~0.8 g per lb of body weight otherwise; fat ~25% of calories; carbs fill the rest |
 | Body fat % | Deurenberg formula (from BMI, age, sex). A rough estimate, about ±5%. |
-| Food values | Approximate, mostly from USDA FoodData Central and typical restaurant nutrition info |
+| Food values | Approximate, mostly from USDA FoodData Central and typical restaurant nutrition info. Online results come from Open Food Facts, which is crowd-sourced, so double-check anything that looks off. |
 
 ## Getting started
 
@@ -45,6 +47,18 @@ cd gym-buddy
 npm install
 npm start
 ```
+
+### Build the installable app
+
+```bash
+npm run dist          # macOS: dist/Gym Buddy-<version>-<arch>.dmg
+npm run dist:win      # Windows installer
+npm run dist:linux    # Linux AppImage
+```
+
+On a Mac, open the `.dmg` and drag **Gym Buddy** into **Applications**. The app isn't signed with a paid Apple developer certificate. If you download a build from someone else, macOS may say it can't verify the developer: right-click the app, choose **Open**, then **Open** again. Apps you build yourself open normally.
+
+Turn on **Settings → Daily reminders → Open Gym Buddy when I log in** so reminders keep arriving. The first time a reminder is sent, macOS asks whether Gym Buddy may send notifications. Choose **Allow**.
 
 ## Where is my data stored?
 
@@ -59,7 +73,7 @@ In a single file, `gym-data.json`, in your system's app-data folder:
 ## Project layout
 
 ```
-main.js            Electron main process: window and reading/writing the data file
+main.js            Electron main process: window, data file, daily reminders, online food lookup
 preload.js         Safe bridge that exposes load/save/export/import to the page
 src/
   index.html       App layout (all pages)
@@ -68,7 +82,8 @@ src/
   js/store.js      App data, saving, unit conversion
   js/insights.js   Calculations: trends, projections, streaks, records, achievements
   js/metrics.js    BMI, BMR/TDEE, calories burned, energy balance, macro split
-  js/search.js     Search-as-you-type dropdown and ranking
+  js/search.js     Search-as-you-type dropdown and ranking (with optional online results)
+  js/online-foods.js  Turns Open Food Facts results into loggable foods
   js/data/foods.js       Built-in food database
   js/data/exercises.js   Exercise database and calorie-burn estimator
   js/data/goal-foods.js  Food and fast-food picks for cutting, bulking and maintaining

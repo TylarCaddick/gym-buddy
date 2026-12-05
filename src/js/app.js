@@ -9,6 +9,7 @@ import { searchBox, rank } from './search.js';
 import { EXERCISES, findExercise } from './data/exercises.js';
 import { FOODS } from './data/foods.js';
 import { GOALS } from './data/goal-foods.js';
+import { toFoods, isBarcode } from './online-foods.js';
 
 let currentView = 'dashboard';
 let nutDate = todayISO();
@@ -547,11 +548,19 @@ function customFoods() {
 function setupFoodSearch() {
   searchBox($('#food-search'), {
     search: (q) => rank([...customFoods(), ...FOODS], q, { limit: 8, extra: (f) => f.group }),
-    render: (f) => `<div class="grow"><div class="title">${esc(f.name)}</div><div class="sub">${esc(f.serving)}${f.group === 'My foods' ? ' · my food' : ''}</div></div>
+    render: (f) => `<div class="grow"><div class="title">${esc(f.name)}</div><div class="sub">${esc(f.serving)}${f.group === 'My foods' ? ' · my food' : ''}${f.online ? ' · online' : ''}</div></div>
       <div class="right"><b>${kcal(f.kcal)}</b> kcal<br>${fmtNum(f.protein)}g protein</div>`,
     onPick: (f) => { pickedFood = { ...f, servings: 1 }; renderPickedFood(); },
     custom: (q) => `${icon('plus', 16)} Enter “${q}” manually`,
     onCustom: (q) => { pickedFood = { custom: true, name: q, servings: 1 }; renderPickedFood(); },
+    online: window.api.searchFoodsOnline && {
+      label: (q) => `${icon('search', 16)} ${isBarcode(q) ? `Look up barcode ${q} online` : `Search online for “${q}” <span class="muted">(brands &amp; packaged foods)</span>`}`,
+      run: async (q) => {
+        const res = await window.api.searchFoodsOnline(q);
+        if (!res.ok) return { items: [], error: res.error };
+        return { items: toFoods(res.products), empty: res.barcode ? `No product found for barcode ${q}.` : undefined };
+      },
+    },
   });
 }
 
@@ -928,6 +937,33 @@ function fillSettings() {
   $('#set-pace').value = p.pace || 'moderate';
   renderHeightInputs();
   updateSettingHints();
+  fillReminders();
+}
+
+async function fillReminders() {
+  const r = state.profile.reminders;
+  $('#rem-weigh-on').checked = r.weighIn.on;
+  $('#rem-weigh-time').value = r.weighIn.time;
+  $('#rem-food-on').checked = r.food.on;
+  $('#rem-food-time').value = r.food.time;
+  $('#rem-weigh-time').disabled = !r.weighIn.on;
+  $('#rem-food-time').disabled = !r.food.on;
+  const login = (await window.api.getLoginItem?.()) || { supported: false, on: false };
+  $('#login-on').checked = login.on;
+  $('#login-on').disabled = !login.supported;
+  $('#login-hint').hidden = login.supported;
+}
+
+async function saveReminders() {
+  const r = state.profile.reminders;
+  r.weighIn = { on: $('#rem-weigh-on').checked, time: $('#rem-weigh-time').value || '08:00' };
+  r.food = { on: $('#rem-food-on').checked, time: $('#rem-food-time').value || '20:00' };
+  $('#rem-weigh-time').disabled = !r.weighIn.on;
+  $('#rem-food-time').disabled = !r.food.on;
+  await save();
+  const t = (v) => new Date(`2000-01-01T${v}`).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const on = [r.weighIn.on && `weigh-in at ${t(r.weighIn.time)}`, r.food.on && `food at ${t(r.food.time)}`].filter(Boolean);
+  toast(on.length ? `Reminders: ${on.join(', ')}` : 'Reminders turned off', 'check');
 }
 
 function updateSettingHints() {
@@ -1305,6 +1341,17 @@ function wireEvents() {
     await commit('Settings saved');
     updateSettingHints();
   });
+  ['#rem-weigh-on', '#rem-weigh-time', '#rem-food-on', '#rem-food-time'].forEach((id) => $(id).addEventListener('change', saveReminders));
+  $('#login-on').addEventListener('change', async (e) => {
+    const res = await window.api.setLoginItem(e.target.checked);
+    e.target.checked = res.on;
+    toast(res.on ? 'Gym Buddy will open when you log in' : 'Gym Buddy won’t open at login', 'check');
+  });
+  $('#rem-test').addEventListener('click', async () => {
+    const ok = await window.api.testReminder();
+    toast(ok ? 'Test notification sent. If you don’t see it, allow notifications for Gym Buddy in System Settings → Notifications.' : 'Notifications aren’t supported on this system', ok ? 'check' : 'x');
+  });
+  window.api.onGoto?.((view) => showView(view));
   $('#export-btn').addEventListener('click', async () => {
     if (await window.api.exportData(state)) toast('Data exported', 'download');
   });

@@ -513,3 +513,20 @@ textarea { resize: vertical; }
 .pick-macros { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
 .pick-why { margin: 0; color: var(--muted); font-size: 13px; }
 .plan-note { margin-top: 14px; }
+
+/* ---------- Reminders ---------- */
+.reminder-rows { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 16px; }
+.reminder-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.reminder-row input[type="time"] { width: 130px; }
+.reminder-row input[type="time"]:disabled { opacity: .45; }
+label.check { display: inline-flex; flex-direction: row; align-items: center; gap: 9px; cursor: pointer; font-weight: 500; font-size: 14px; color: var(--text); }
+label.check input { width: 17px; height: 17px; accent-color: var(--accent); margin: 0; }
+label.check input:disabled + span { opacity: .55; }
+
+/* ---------- Online food search ---------- */
+.search-info { padding: 9px 12px; font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.search-section { font-weight: 650; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
+.search-item.online { color: var(--accent); font-weight: 500; }
+.search-results { max-height: 420px; overflow-y: auto; }
+.spinner { width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: spin .7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

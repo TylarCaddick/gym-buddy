@@ -17,6 +17,12 @@ export const DEFAULT_STATE = {
     sex: null,              // 'male' | 'female' (used for BMR / body-fat formulas)
     activity: 'sedentary',  // daily-life activity, see ACTIVITY in metrics.js
     pace: 'moderate',       // weight-loss pace, see PACE in metrics.js
+    // Daily notifications (sent by main.js, even when the window is closed).
+    // Each one is skipped if you've already done it that day.
+    reminders: {
+      weighIn: { on: true, time: '08:00' },
+      food: { on: true, time: '20:00' },
+    },
   },
   weights: [],       // { id, date, value }
   // workouts: { id, date, type, title, duration, notes, calories,
@@ -38,7 +44,14 @@ export function normalize(data) {
   const arr = (v) => (Array.isArray(v) ? v : []);
   return {
     version: 3,
-    profile: { ...DEFAULT_STATE.profile, ...(d.profile || {}) },
+    profile: {
+      ...DEFAULT_STATE.profile,
+      ...(d.profile || {}),
+      reminders: {
+        weighIn: { ...DEFAULT_STATE.profile.reminders.weighIn, ...(d.profile?.reminders?.weighIn || {}) },
+        food: { ...DEFAULT_STATE.profile.reminders.food, ...(d.profile?.reminders?.food || {}) },
+      },
+    },
     weights: arr(d.weights),
     workouts: arr(d.workouts),
     meals: arr(d.meals),

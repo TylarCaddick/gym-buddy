@@ -1,7 +1,10 @@
 // Main process: creates the window and handles reading/writing your data file.
-const { app, BrowserWindow, ipcMain, dialog, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, screen, Notification, net, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
+
+// For testing: GYM_BUDDY_DATA_DIR=/some/folder keeps all data in that folder instead.
+if (process.env.GYM_BUDDY_DATA_DIR) app.setPath('userData', process.env.GYM_BUDDY_DATA_DIR);
 
 // Your data lives in one JSON file in the OS's app-data folder
 // (on macOS: ~/Library/Application Support/Gym Buddy/gym-data.json).
@@ -52,6 +55,108 @@ ipcMain.handle('data:import', async (event) => {
   return readJSON(filePaths[0]);
 });
 
+/* ---------- Online food lookup (Open Food Facts) ---------- */
+// Done here rather than in the page so the page's security policy can stay closed to the internet.
+// Only the text you search for (or the barcode) is sent. Nothing else about you leaves the computer.
+const OFF_HEADERS = { 'User-Agent': `GymBuddy/${app.getVersion()} (open-source desktop app)` };
+const OFF_FIELDS = 'code,product_name,brands,serving_size,serving_quantity,nutriments';
+
+ipcMain.handle('food:online', async (_event, query) => {
+  const q = String(query || '').trim().slice(0, 100);
+  if (!q) return { ok: true, products: [] };
+  const barcode = /^\d{8,14}$/.test(q);
+  const url = barcode
+    ? `https://world.openfoodfacts.org/api/v2/product/${q}.json?fields=${OFF_FIELDS}`
+    : `https://search.openfoodfacts.org/search?q=${encodeURIComponent(q)}&page_size=24&langs=en&fields=${OFF_FIELDS}`;
+  try {
+    const res = await net.fetch(url, { headers: OFF_HEADERS, signal: AbortSignal.timeout(10000) });
+    if (barcode && res.status === 404) return { ok: true, products: [], barcode };
+    if (!res.ok) return { ok: false, error: `Open Food Facts returned an error (${res.status}). Try again in a minute.` };
+    const data = await res.json();
+    const products = barcode ? (data.product ? [data.product] : []) : data.hits || [];
+    return { ok: true, products, barcode };
+  } catch {
+    return { ok: false, error: 'Couldn’t reach Open Food Facts. Check your internet connection.' };
+  }
+});
+
+/* ---------- Daily reminders ---------- */
+// Checked every minute while the app is running, even with the window closed
+// (on macOS, closing the window keeps the app running in the Dock).
+// A reminder is sent once a day, at or after its time, and only if you haven't
+// already done that thing today. If your computer was asleep at that time, it
+// arrives as soon as the app is awake again.
+const reminderStateFile = () => path.join(app.getPath('userData'), 'reminder-state.json');
+const localISO = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+const REMINDERS = {
+  weighIn: {
+    done: (data, today) => (data.weights || []).some((w) => w.date === today),
+    title: 'Time to weigh in',
+    body: () => 'Step on the scale and log it in Gym Buddy. Same time each day gives the most accurate trend.',
+    view: 'weight',
+  },
+  food: {
+    done: (data, today) => (data.meals || []).some((m) => m.date === today),
+    title: 'Log today’s food',
+    body: (data) => {
+      const t = data.profile?.calorieTarget;
+      return `You haven’t logged anything today.${t ? ` Your target is ${t.toLocaleString()} kcal.` : ''} It only takes a minute.`;
+    },
+    view: 'nutrition',
+  },
+};
+
+function notify(title, body, view) {
+  if (!Notification.isSupported()) return false;
+  console.log(`[reminder] ${title}`);
+  const n = new Notification({ title, body });
+  n.on('click', () => showWindow(view));
+  n.show();
+  return true;
+}
+
+// Same defaults as the page uses (src/js/store.js), for data saved before reminders existed.
+const DEFAULT_REMINDERS = { weighIn: { on: true, time: '08:00' }, food: { on: true, time: '20:00' } };
+
+function checkReminders() {
+  const data = readJSON(dataFile());
+  if (!data) return; // nothing set up yet
+  const saved = data.profile?.reminders || {};
+  const settings = { weighIn: { ...DEFAULT_REMINDERS.weighIn, ...saved.weighIn }, food: { ...DEFAULT_REMINDERS.food, ...saved.food } };
+  const now = new Date();
+  const today = localISO(now);
+  const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const sent = readJSON(reminderStateFile()) || {};
+  let changed = false;
+  for (const [key, r] of Object.entries(REMINDERS)) {
+    const s = settings[key];
+    if (!s?.on || !s.time || hhmm < s.time || sent[key] === today) continue;
+    if (!r.done(data, today)) notify(r.title, r.body(data), r.view);
+    sent[key] = today; // done for today either way
+    changed = true;
+  }
+  if (changed) { try { writeJSON(reminderStateFile(), sent); } catch { /* not critical */ } }
+}
+
+function startReminders() {
+  setTimeout(checkReminders, 5000);
+  setInterval(checkReminders, 60 * 1000);
+  powerMonitor.on('resume', () => setTimeout(checkReminders, 5000));
+  powerMonitor.on('unlock-screen', () => setTimeout(checkReminders, 5000));
+}
+
+ipcMain.handle('reminder:test', () => notify('Gym Buddy reminders are on', 'This is what your daily reminders will look like.', null));
+
+// Start at login, so reminders keep coming without opening the app yourself.
+// Only works for the installed app (not when running from source with npm start).
+ipcMain.handle('login:get', () => ({ supported: app.isPackaged, on: app.isPackaged && app.getLoginItemSettings().openAtLogin }));
+ipcMain.handle('login:set', (_event, on) => {
+  if (!app.isPackaged) return { supported: false, on: false };
+  app.setLoginItemSettings({ openAtLogin: !!on });
+  return { supported: true, on: app.getLoginItemSettings().openAtLogin };
+});
+
 // Remember the window's size and position between launches.
 const windowStateFile = () => path.join(app.getPath('userData'), 'window-state.json');
 
@@ -98,19 +203,34 @@ function createWindow() {
   if (saved.maximized) win.maximize();
   trackWindowState(win);
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
+  return win;
+}
+
+// Bring the window back (opening one if it was closed), optionally on a given page.
+function showWindow(view) {
+  let [win] = BrowserWindow.getAllWindows();
+  if (!win) {
+    win = createWindow();
+    if (view) win.webContents.once('did-finish-load', () => win.webContents.send('goto', view));
+  } else {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    if (view) win.webContents.send('goto', view);
+  }
+  win.focus();
+  if (process.platform === 'darwin') app.focus({ steal: true });
 }
 
 // Only allow one copy of the app, so two windows can't overwrite each other's data.
 const isFirstInstance = app.requestSingleInstanceLock();
 if (!isFirstInstance) app.quit();
-app.on('second-instance', () => {
-  const [win] = BrowserWindow.getAllWindows();
-  if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
-});
+app.on('second-instance', () => showWindow());
 
 app.whenReady().then(() => {
   if (!isFirstInstance) return;
+  if (process.platform === 'darwin') app.setAboutPanelOptions({ applicationName: 'Gym Buddy', applicationVersion: app.getVersion() });
   createWindow();
+  startReminders();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

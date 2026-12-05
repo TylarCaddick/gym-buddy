@@ -327,6 +327,26 @@
         <button type="submit" class="btn primary">Save settings</button>
       </form>
 
+      <div class="card" id="reminders-card">
+        <h2>Daily reminders</h2>
+        <p class="muted small">Gym Buddy sends a notification at these times, but only if you haven’t done it yet that day. Reminders come even when the window is closed, as long as Gym Buddy is still running (in your Dock).</p>
+        <div class="reminder-rows">
+          <div class="reminder-row">
+            <label class="check"><input type="checkbox" id="rem-weigh-on" /> <span>Weigh-in reminder</span></label>
+            <input type="time" id="rem-weigh-time" aria-label="Weigh-in reminder time" />
+          </div>
+          <div class="reminder-row">
+            <label class="check"><input type="checkbox" id="rem-food-on" /> <span>Food log reminder <span class="muted small">(if nothing logged that day)</span></span></label>
+            <input type="time" id="rem-food-time" aria-label="Food reminder time" />
+          </div>
+          <div class="reminder-row">
+            <label class="check"><input type="checkbox" id="login-on" /> <span>Open Gym Buddy when I log in, so reminders always arrive</span></label>
+          </div>
+          <p class="field-hint" id="login-hint" hidden>Available in the installed app (not when running from source with <code>npm start</code>).</p>
+        </div>
+        <button type="button" class="btn" id="rem-test"><i data-icon="check" data-size="16"></i>Send a test notification</button>
+      </div>
+
       <div class="card">
         <h2>Backup</h2>
         <p class="muted">Export everything to a file, or restore from one. Importing replaces all current data.</p>
