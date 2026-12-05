@@ -97,10 +97,11 @@ export const paceText = (key, mode = goalMode()) => {
 };
 
 // Calories burned in a day without workouts: BMR × daily-life activity.
-export function baseBurn(date = todayISO()) {
+// Includes the correction from your weekly check-ins (profile.burnAdjust), unless `raw`.
+export function baseBurn(date = todayISO(), raw = false) {
   const b = bmr(weightKgOn(date));
   if (b == null) return null;
-  return b * (ACTIVITY[state.profile.activity]?.factor || 1.2);
+  return b * (ACTIVITY[state.profile.activity]?.factor || 1.2) + (raw ? 0 : state.profile.burnAdjust || 0);
 }
 
 // Average calories burned from workouts per day over the last `days` days.
@@ -116,15 +117,27 @@ export function tdee() {
   return base == null ? null : base + avgExerciseBurn();
 }
 
+// The same, from the formula alone (before any check-in correction).
+export function tdeeFormula() {
+  const base = baseBurn(todayISO(), true);
+  return base == null ? null : base + avgExerciseBurn();
+}
+
+// Daily calories added to (bulk) or taken from (cut) your burn for your pace.
+export function paceChange(mode = goalMode()) {
+  const pace = PACE[state.profile.pace || 'moderate'];
+  return mode === 'cut' ? -pace.deficit : mode === 'bulk' ? pace.surplus : 0;
+}
+export const calorieFloor = () => (state.profile.sex === 'male' ? 1500 : 1200);
+
 // Suggested daily calories for your goal. `change` is the daily deficit (negative)
 // or surplus (positive) actually used; `weeks` is the rough time to reach your goal.
 export function suggestedCalories() {
   const t = tdee();
   if (t == null) return null;
   const mode = goalMode();
-  const pace = PACE[state.profile.pace || 'moderate'];
-  const wanted = mode === 'cut' ? -pace.deficit : mode === 'bulk' ? pace.surplus : 0;
-  const floor = state.profile.sex === 'male' ? 1500 : 1200;
+  const wanted = paceChange(mode);
+  const floor = calorieFloor();
   const target = Math.max(floor, Math.round((t + wanted) / 10) * 10);
   const change = target - t;
   const goalKg = toKg(state.profile.goalWeight), kg = weightKgOn();

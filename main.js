@@ -105,7 +105,30 @@ const REMINDERS = {
     },
     view: 'nutrition',
   },
+  // Only when a check-in is due AND there's enough data for one (same rules as src/js/checkin.js).
+  checkIn: {
+    done: (data, today) => !checkInReady(data, today),
+    title: 'Your weekly check-in is ready',
+    body: () => 'See how your week went and get an updated calorie target. It takes 30 seconds.',
+    view: 'plan',
+  },
 };
+
+function checkInReady(data, today) {
+  const addDays = (iso, n) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + n); return localISO(d); };
+  const weights = [...(data.weights || [])].sort((a, b) => a.date.localeCompare(b.date));
+  const checkins = data.checkins || [];
+  const anchor = checkins.length ? checkins[checkins.length - 1].date : weights[0]?.date;
+  if (!anchor || addDays(anchor, 7) > today) return false; // not due yet
+  const from = addDays(today, -21);
+  const recent = weights.filter((w) => w.date >= from && w.date <= today);
+  if (recent.length < 3) return false;
+  const span = (new Date(recent[recent.length - 1].date) - new Date(recent[0].date)) / 86400000;
+  if (span < 6) return false;
+  const perDay = {};
+  for (const m of data.meals || []) if (m.date >= from && m.date < today) perDay[m.date] = (perDay[m.date] || 0) + (m.calories || 0);
+  return Object.values(perDay).filter((kcal) => kcal >= 900).length >= 5;
+}
 
 function notify(title, body, view) {
   if (!Notification.isSupported()) return false;
@@ -117,13 +140,13 @@ function notify(title, body, view) {
 }
 
 // Same defaults as the page uses (src/js/store.js), for data saved before reminders existed.
-const DEFAULT_REMINDERS = { weighIn: { on: true, time: '08:00' }, food: { on: true, time: '20:00' } };
+const DEFAULT_REMINDERS = { weighIn: { on: true, time: '08:00' }, food: { on: true, time: '20:00' }, checkIn: { on: true, time: '10:00' } };
 
 function checkReminders() {
   const data = readJSON(dataFile());
   if (!data) return; // nothing set up yet
   const saved = data.profile?.reminders || {};
-  const settings = { weighIn: { ...DEFAULT_REMINDERS.weighIn, ...saved.weighIn }, food: { ...DEFAULT_REMINDERS.food, ...saved.food } };
+  const settings = Object.fromEntries(Object.entries(DEFAULT_REMINDERS).map(([k, v]) => [k, { ...v, ...saved[k] }]));
   const now = new Date();
   const today = localISO(now);
   const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;

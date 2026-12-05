@@ -10,6 +10,7 @@ A simple, private desktop app for tracking weight loss and workouts. Built with 
 - **Workout search with calorie-burn estimates**: search ~80 exercises and activities. Enter sets & reps for lifts, just distance for running/walking/cycling, or minutes for classes and sports. Calories burned are estimated from your body weight.
 - **Workout routines**: save any workout as a routine (e.g. "Push Day") and start it in one click. Weights come from your last session so you can keep progressing, and you can update the routine as it changes.
 - **My Plan**: enter your current weight, goal weight, height, age and sex to get a daily calorie target. It's a deficit if you're cutting, a surplus if you're bulking, or maintenance if you're at your goal. You also get protein/carb/fat targets, an estimated goal date, and food and fast-food picks for your goal that you can log in one click.
+- **Weekly check-in**: once a week, Gym Buddy compares what you ate with what the scale did, works out how much you really burn, and suggests a new calorie target that keeps you on pace. You choose whether to use it. Changes are at most 200 kcal per week, and it waits until you have at least 3 weigh-ins and 5 fully logged food days. It can also send a reminder (default 10:00 AM) when a check-in is ready.
 - **Do again / Edit**: repeat any past workout, or click any logged workout or food to change it
 - **Undo**: deleting a weigh-in, workout, food or routine can be undone for a few seconds
 - **Copy yesterday's foods** in one click
@@ -34,6 +35,7 @@ These are standard formulas, good for tracking trends. They are not medical advi
 | BMR | Mifflin–St Jeor equation |
 | TDEE | BMR × daily-life activity level + your average logged workout burn |
 | Calorie target | TDEE minus a deficit (cutting: 250–1000 kcal/day by pace) or plus a smaller surplus (bulking: 150–500 kcal/day), never below 1500 (men) / 1200 (women). 3500 kcal ≈ 1 lb, 7700 kcal ≈ 1 kg. |
+| Weekly check-in | Real burn ≈ average calories eaten − (scale trend per day × 3500 kcal/lb). The scale trend is a straight-line fit over your last 14 days of weigh-ins (21 if there are too few). Days with very little food logged are skipped. Your data is trusted up to 80%, blended with the formula. The suggested target moves at most 200 kcal per check-in. |
 | Macro targets | Protein ~1 g per lb of goal weight when cutting, ~0.8 g per lb of body weight otherwise; fat ~25% of calories; carbs fill the rest |
 | Body fat % | Deurenberg formula (from BMI, age, sex). A rough estimate, about ±5%. |
 | Food values | Approximate, mostly from USDA FoodData Central and typical restaurant nutrition info. Online results come from Open Food Facts, which is crowd-sourced, so double-check anything that looks off. |
@@ -74,7 +76,7 @@ In a single file, `gym-data.json`, in your system's app-data folder:
 ## Project layout
 
 ```
-main.js            Electron main process: window, data file, daily reminders, online food lookup
+main.js            Electron main process: window, data file, daily and check-in reminders, online food lookup
 preload.js         Safe bridge that exposes load/save/export/import to the page
 src/
   index.html       App layout (all pages)
@@ -83,6 +85,7 @@ src/
   js/store.js      App data, saving, unit conversion
   js/insights.js   Calculations: trends, projections, streaks, records
   js/journey.js    Goal journey levels and rewards
+  js/checkin.js    Weekly check-in: real burn from your logs and suggested calories
   js/metrics.js    BMI, BMR/TDEE, calories burned, energy balance, macro split
   js/search.js     Search-as-you-type dropdown and ranking (with optional online results)
   js/online-foods.js  Turns Open Food Facts results into loggable foods

@@ -11,6 +11,7 @@ import { FOODS } from './data/foods.js';
 import { GOALS } from './data/goal-foods.js';
 import { toFoods, isBarcode } from './online-foods.js';
 import { journey, reachedLevels, defaultReward, MAX_LEVELS } from './journey.js';
+import { analyzeCheckIn, checkInDue, nextCheckInDate, lastCheckIn, MAX_STEP } from './checkin.js';
 
 let currentView = 'dashboard';
 let nutDate = todayISO();
@@ -189,6 +190,7 @@ function renderDashboard() {
     : '<li class="muted">No workouts yet. Hit “+ Workout” to log one.</li>';
 
   renderDashJourney();
+  renderCheckInBanner();
 }
 
 /* ================= Weight ================= */
@@ -967,6 +969,9 @@ async function fillReminders() {
   $('#rem-food-time').value = r.food.time;
   $('#rem-weigh-time').disabled = !r.weighIn.on;
   $('#rem-food-time').disabled = !r.food.on;
+  $('#rem-checkin-on').checked = r.checkIn.on;
+  $('#rem-checkin-time').value = r.checkIn.time;
+  $('#rem-checkin-time').disabled = !r.checkIn.on;
   const login = (await window.api.getLoginItem?.()) || { supported: false, on: false };
   $('#login-on').checked = login.on;
   $('#login-on').disabled = !login.supported;
@@ -977,11 +982,13 @@ async function saveReminders() {
   const r = state.profile.reminders;
   r.weighIn = { on: $('#rem-weigh-on').checked, time: $('#rem-weigh-time').value || '08:00' };
   r.food = { on: $('#rem-food-on').checked, time: $('#rem-food-time').value || '20:00' };
+  r.checkIn = { on: $('#rem-checkin-on').checked, time: $('#rem-checkin-time').value || '10:00' };
   $('#rem-weigh-time').disabled = !r.weighIn.on;
   $('#rem-food-time').disabled = !r.food.on;
+  $('#rem-checkin-time').disabled = !r.checkIn.on;
   await save();
   const t = (v) => new Date(`2000-01-01T${v}`).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  const on = [r.weighIn.on && `weigh-in at ${t(r.weighIn.time)}`, r.food.on && `food at ${t(r.food.time)}`].filter(Boolean);
+  const on = [r.weighIn.on && `weigh-in at ${t(r.weighIn.time)}`, r.food.on && `food at ${t(r.food.time)}`, r.checkIn.on && `check-in at ${t(r.checkIn.time)}`].filter(Boolean);
   toast(on.length ? `Reminders: ${on.join(', ')}` : 'Reminders turned off', 'check');
 }
 
@@ -1019,6 +1026,7 @@ function fillPlanForm() {
 }
 
 function renderPlan() {
+  renderCheckIn();
   const p = state.profile;
   const u = units().weight;
   const el = $('#plan-result');
@@ -1054,7 +1062,7 @@ function renderPlan() {
         <div><b>${macros.carbs}g</b><span>Carbs</span></div>
         <div><b>${macros.fat}g</b><span>Fat</span></div>
       </div>
-      <p class="muted small">${mode === 'cut' ? 'High protein helps you keep muscle while losing fat.' : mode === 'bulk' ? 'Lift hard and eat enough protein so the extra calories build muscle.' : 'Keep protein steady and adjust if your weight starts to drift.'} Calories burned in workouts you log are already counted.</p>
+      <p class="muted small">${mode === 'cut' ? 'High protein helps you keep muscle while losing fat.' : mode === 'bulk' ? 'Lift hard and eat enough protein so the extra calories build muscle.' : 'Keep protein steady and adjust if your weight starts to drift.'} Calories burned in workouts you log are already counted.${p.burnAdjust ? ` Your burn includes a ${signed(Math.round(p.burnAdjust), 0)} kcal correction from weekly check-ins.` : ''}</p>
       ${isCurrent ? `<p class="good">${icon('check', 15)} These are your daily targets.</p>`
         : `<button class="btn primary" data-use-plan="${sug.target}:${macros.protein}">Use as my daily targets</button>`}`;
   }
@@ -1119,6 +1127,128 @@ async function savePlanForm() {
   fillPlanForm();
 }
 
+
+
+/* ================= Weekly check-in ================= */
+let checkinOpen = false; // "Check in early" pressed
+
+function renderCheckIn() {
+  const el = $('#checkin');
+  const u = units().weight;
+  const due = checkInDue();
+  const next = nextCheckInDate();
+  const last = lastCheckIn();
+  const a = analyzeCheckIn();
+  const p = state.profile;
+  const show = due || checkinOpen;
+  $('#checkin-when').textContent = due ? 'Due now' : next ? `Next one ${relativeDay(next).toLowerCase() === 'tomorrow' ? 'tomorrow' : `on ${fmtDate(next, { weekday: 'short', month: 'short', day: 'numeric' })}`}` : '';
+
+  const history = state.checkins.slice(-6).reverse().map((c) => `<li>
+      <span class="muted">${fmtDate(c.date, { month: 'short', day: 'numeric' })}</span>
+      ${c.skipped ? '<span class="muted">Skipped (not enough data)</span>'
+        : `<span>${signed(round1(c.rate), 1)} ${u}/wk</span><span>${c.newTarget !== c.oldTarget && c.applied ? `${kcal(c.oldTarget)} → <b>${kcal(c.newTarget)}</b> kcal` : `Kept <b>${kcal(c.oldTarget)}</b> kcal`}</span>`}
+    </li>`).join('');
+  const historyHtml = history ? `<h3 class="checkin-sub">Past check-ins</h3><ul class="checkin-history">${history}</ul>` : '';
+  const adjustNote = p.burnAdjust ? `<p class="muted small">Your daily burn estimate includes a <b>${signed(Math.round(p.burnAdjust), 0)} kcal</b> correction from check-ins, so My Plan and your energy balance match what your body actually does. <button class="link-btn" data-checkin-reset>Reset it</button></p>` : '';
+
+  if (!show) {
+    el.innerHTML = `<p class="muted">${last
+      ? `Last check-in ${relativeDay(last.date).toLowerCase()}. Keep weighing in and logging food, and next week’s check-in will fine-tune your calories again.`
+      : 'Once a week, Gym Buddy compares what you ate with what the scale did, works out your real daily burn, and suggests a calorie target that keeps you on pace.'}</p>
+      ${a.ready && last?.date !== todayISO() ? '<button class="btn" data-checkin-open>Check in now</button>' : ''}
+      ${adjustNote}${historyHtml}`;
+    return;
+  }
+
+  if (!a.ready) {
+    const row = (ok, text) => `<li class="${ok ? 'ok' : ''}">${icon(ok ? 'check' : 'x', 14)} ${text}</li>`;
+    el.innerHTML = `<p>Not enough data for a reliable check-in yet. Over the last ${a.windowDays === 14 ? '2' : '3'} weeks it needs:</p>
+      <ul class="checkin-needs">
+        ${row(a.have.weighIns >= a.need.weighIns, `At least ${a.need.weighIns} weigh-ins (you have ${a.have.weighIns})`)}
+        ${row(a.have.span >= a.need.span, `Weigh-ins spread over ${a.need.span}+ days (yours span ${a.have.span})`)}
+        ${row(a.have.foodDays >= a.need.foodDays, `${a.need.foodDays}+ days with your food fully logged (you have ${a.have.foodDays}). Days under ${kcal(a.minDay)} kcal count as not fully logged.`)}
+      </ul>
+      ${due ? '<button class="btn" data-checkin-skip>Skip this week</button>' : '<button class="btn" data-checkin-close>Close</button>'}
+      ${adjustNote}${historyHtml}`;
+    return;
+  }
+
+  const planned = a.plannedPerWeek, actual = a.actualPerWeek;
+  const goalWord = a.mode === 'cut' ? 'losing' : a.mode === 'bulk' ? 'gaining' : 'changing';
+  const verdict = a.onTrack
+    ? `<b>You’re right on track.</b> Keep eating about <b>${kcal(a.current)}</b> kcal a day.`
+    : `${a.newTarget < a.current ? 'Lower' : 'Raise'} your daily target from <b>${kcal(a.current)}</b> to <b>${kcal(a.newTarget)}</b> kcal. Your body is burning about <b>${kcal(a.burn)}</b> a day, ${a.formula != null ? `${a.burn < a.formula ? 'less' : 'more'} than the formula’s ${kcal(a.formula)}` : 'based on your data'}.`;
+  el.innerHTML = `<div class="checkin-stats">
+      <div><span>Average eaten</span><b>${kcal(a.avgIntake)} <small>kcal/day</small></b><em>${a.have.foodDays} of ${a.windowDays} days logged</em></div>
+      <div><span>Scale trend</span><b>${signed(round1(actual), 1)} <small>${u}/week</small></b><em>Planned ${signed(round1(planned), 1)} ${u}/week</em></div>
+      <div><span>Your real daily burn</span><b>≈ ${kcal(a.burn)} <small>kcal</small></b><em>${a.formula != null ? `Formula said ${kcal(a.formula)}` : 'From your data'}</em></div>
+    </div>
+    <div class="checkin-verdict ${a.onTrack ? 'good' : ''}"><div>${verdict}</div>
+      ${a.capped ? `<div class="muted small">The full change would be to ${kcal(a.ideal)} kcal. It’s spread over the next few check-ins (at most ${MAX_STEP} kcal a week) so it stays easy to adjust to.</div>` : ''}
+      ${a.floored ? `<div class="muted small">Kept at the safe minimum of ${kcal(M.calorieFloor())} kcal. To go faster, add activity instead of eating less.</div>` : ''}
+    </div>
+    ${a.mode !== 'maintain' && !a.onTrack ? (() => {
+      const slower = Math.abs(actual) < Math.abs(planned);
+      return `<p class="muted small">You’re ${goalWord} ${slower ? 'slower' : 'faster'} than your ${M.PACE[p.pace || 'moderate'].label.toLowerCase()} pace.${slower
+        ? ' Small misses in logging (oils, sauces, drinks) are the most common reason, so the new target accounts for them.'
+        : ' Early in a diet, water weight can make the scale move extra fast, which evens out after a couple of weeks.'}</p>`;
+    })() : ''}
+    <div class="form-actions">
+      ${a.onTrack ? '<button class="btn primary" data-checkin-apply>Done</button>'
+        : `<button class="btn primary" data-checkin-apply>Use ${kcal(a.newTarget)} kcal/day</button><button class="btn" data-checkin-keep>Keep ${kcal(a.current)}</button>`}
+      ${!due ? '<button class="btn" data-checkin-close>Not now</button>' : ''}
+    </div>
+    ${adjustNote}${historyHtml}`;
+}
+
+function renderCheckInBanner() {
+  const el = $('#checkin-banner');
+  const a = checkInDue() ? analyzeCheckIn() : null;
+  el.hidden = !a?.ready;
+  if (!a?.ready) return;
+  el.innerHTML = `${icon('calendar', 22)}<div class="grow"><strong>Your weekly check-in is ready.</strong> ${a.onTrack
+    ? 'You’re on track with your calories.'
+    : `It suggests <b>${kcal(a.newTarget)}</b> kcal/day (now ${kcal(a.current)}).`}</div>
+    <button class="btn primary sm" data-goto="plan">Open check-in</button>`;
+  bindGoto(el);
+}
+
+async function finishCheckIn(kind) {
+  const a = analyzeCheckIn();
+  const p = state.profile;
+  const before = { target: p.calorieTarget, adjust: p.burnAdjust, count: state.checkins.length };
+  const rec = { id: uid(), date: todayISO() };
+  if (kind === 'skip' || !a.ready) Object.assign(rec, { skipped: true });
+  else {
+    Object.assign(rec, { avgIntake: Math.round(a.avgIntake), loggedDays: a.have.foodDays, rate: round1(a.actualPerWeek) , burn: Math.round(a.burn), oldTarget: a.current, newTarget: kind === 'apply' ? a.newTarget : a.current, applied: kind === 'apply' });
+    if (kind === 'apply') { p.calorieTarget = a.newTarget; p.burnAdjust = a.burnAdjust; }
+  }
+  state.checkins.push(rec);
+  checkinOpen = false;
+  await save();
+  const msg = rec.skipped ? 'Check-in skipped. See you next week.'
+    : kind === 'apply' && a.newTarget !== a.current ? `New daily target: ${kcal(a.newTarget)} kcal` : `Check-in done. Keeping ${kcal(a.current)} kcal a day`;
+  toast(msg, 'check', {
+    label: 'Undo',
+    run: async () => { state.checkins.length = before.count; p.calorieTarget = before.target; p.burnAdjust = before.adjust; await save(); },
+  });
+}
+
+function wireCheckIn() {
+  $('#checkin').addEventListener('click', async (e) => {
+    if (e.target.closest('[data-checkin-apply]')) return finishCheckIn('apply');
+    if (e.target.closest('[data-checkin-keep]')) return finishCheckIn('keep');
+    if (e.target.closest('[data-checkin-skip]')) return finishCheckIn('skip');
+    if (e.target.closest('[data-checkin-open]')) { checkinOpen = true; return renderCheckIn(); }
+    if (e.target.closest('[data-checkin-close]')) { checkinOpen = false; return renderCheckIn(); }
+    if (e.target.closest('[data-checkin-reset]')) {
+      const old = state.profile.burnAdjust;
+      state.profile.burnAdjust = 0;
+      await save();
+      toast('Burn correction reset to the formula', 'check', { label: 'Undo', run: async () => { state.profile.burnAdjust = old; await save(); } });
+    }
+  });
+}
 
 /* ================= Goal journey ================= */
 // A hot air balloon rises up a winding path in the sky, one level at a time.
@@ -1451,6 +1581,7 @@ function wireEvents() {
   });
 
   wireJourney();
+  wireCheckIn();
 
   // ----- My Plan
   $('#plan-form').addEventListener('submit', async (e) => { e.preventDefault(); await savePlanForm(); });
@@ -1681,7 +1812,7 @@ function wireEvents() {
     await commit('Settings saved');
     updateSettingHints();
   });
-  ['#rem-weigh-on', '#rem-weigh-time', '#rem-food-on', '#rem-food-time'].forEach((id) => $(id).addEventListener('change', saveReminders));
+  ['#rem-weigh-on', '#rem-weigh-time', '#rem-food-on', '#rem-food-time', '#rem-checkin-on', '#rem-checkin-time'].forEach((id) => $(id).addEventListener('change', saveReminders));
   $('#login-on').addEventListener('change', async (e) => {
     const res = await window.api.setLoginItem(e.target.checked);
     e.target.checked = res.on;

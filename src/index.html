@@ -48,6 +48,7 @@
         <div><strong>Welcome to Gym Buddy!</strong> Set your starting weight, goal and daily targets in
           <button class="link-btn" data-goto="settings">Settings</button> to unlock your progress insights.</div>
       </div>
+      <div id="checkin-banner" class="banner checkin-banner" hidden></div>
 
       <div class="stats" id="dash-stats"></div>
 
@@ -246,6 +247,11 @@
         <div class="card" id="plan-result"></div>
       </div>
 
+      <div class="card" id="checkin-card">
+        <div class="card-head"><h2><i data-icon="calendar" data-size="16"></i> Weekly check-in</h2><span class="muted" id="checkin-when"></span></div>
+        <div id="checkin"></div>
+      </div>
+
       <div class="card">
         <div class="card-head"><h2 id="plan-foods-title">Good foods for your goal</h2>
           <div class="segmented" id="plan-mode"></div></div>
@@ -339,6 +345,10 @@
           <div class="reminder-row">
             <label class="check"><input type="checkbox" id="rem-food-on" /> <span>Food log reminder <span class="muted small">(if nothing logged that day)</span></span></label>
             <input type="time" id="rem-food-time" aria-label="Food reminder time" />
+          </div>
+          <div class="reminder-row">
+            <label class="check"><input type="checkbox" id="rem-checkin-on" /> <span>Weekly check-in reminder <span class="muted small">(when one is ready)</span></span></label>
+            <input type="time" id="rem-checkin-time" aria-label="Weekly check-in reminder time" />
           </div>
           <div class="reminder-row">
             <label class="check"><input type="checkbox" id="login-on" /> <span>Open Gym Buddy when I log in, so reminders always arrive</span></label>

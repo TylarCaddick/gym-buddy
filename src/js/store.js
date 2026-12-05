@@ -22,9 +22,12 @@ export const DEFAULT_STATE = {
     reminders: {
       weighIn: { on: true, time: '08:00' },
       food: { on: true, time: '20:00' },
+      checkIn: { on: true, time: '10:00' },
     },
     // Goal journey (see journey.js): weight per level, your rewards, and claims.
     journey: { step: null, rewards: {}, claimed: {} },
+    // kcal/day added to the formula's burn estimate by weekly check-ins (see checkin.js)
+    burnAdjust: 0,
   },
   weights: [],       // { id, date, value }
   // workouts: { id, date, type, title, duration, notes, calories,
@@ -34,6 +37,8 @@ export const DEFAULT_STATE = {
   meals: [],
   // routines: { id, name, exercises: [{ name, kind, sets, reps, weight, distance, minutes }] }
   routines: [],
+  // checkins: { id, date, skipped?, avgIntake, loggedDays, rate (weight/week), burn, oldTarget, newTarget, applied }
+  checkins: [],
 };
 
 export let state = structuredClone(DEFAULT_STATE);
@@ -52,6 +57,7 @@ export function normalize(data) {
       reminders: {
         weighIn: { ...DEFAULT_STATE.profile.reminders.weighIn, ...(d.profile?.reminders?.weighIn || {}) },
         food: { ...DEFAULT_STATE.profile.reminders.food, ...(d.profile?.reminders?.food || {}) },
+        checkIn: { ...DEFAULT_STATE.profile.reminders.checkIn, ...(d.profile?.reminders?.checkIn || {}) },
       },
       journey: {
         step: d.profile?.journey?.step ?? null,
@@ -63,6 +69,7 @@ export function normalize(data) {
     workouts: arr(d.workouts),
     meals: arr(d.meals),
     routines: arr(d.routines),
+    checkins: arr(d.checkins),
   };
 }
 
@@ -109,6 +116,7 @@ export function convertUnits(to) {
     wo.distance = dist(wo.distance);
     (wo.exercises || []).forEach((ex) => { ex.weight = w(ex.weight); ex.distance = dist(ex.distance); });
   });
+  state.checkins.forEach((c) => (c.rate = w(c.rate)));
   state.routines.forEach((r) => r.exercises.forEach((ex) => { ex.weight = w(ex.weight); ex.distance = dist(ex.distance); }));
   p.units = to;
 }

@@ -588,3 +588,24 @@ label.check input:disabled + span { opacity: .55; }
 .fat-since p { margin: 0; }
 .fat-estimate { font-size: 15px; }
 .fat-estimate b { font-size: 18px; }
+
+/* ---------- Weekly check-in ---------- */
+.checkin-banner { align-items: center; }
+.checkin-banner .grow { flex: 1; }
+.checkin-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+@media (max-width: 900px) { .checkin-stats { grid-template-columns: 1fr; } }
+.checkin-stats div { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.checkin-stats span { color: var(--muted); font-size: 12px; }
+.checkin-stats b { font-size: 20px; }
+.checkin-stats small { font-size: 12px; color: var(--muted); font-weight: 500; }
+.checkin-stats em { font-style: normal; color: var(--muted); font-size: 12px; }
+.checkin-verdict { padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel-2); line-height: 1.5; display: flex; flex-direction: column; gap: 6px; }
+.checkin-verdict.good { border-color: var(--accent); background: var(--accent-soft); }
+.checkin-needs { list-style: none; padding: 0; margin: 8px 0 14px; display: flex; flex-direction: column; gap: 6px; }
+.checkin-needs li { display: flex; align-items: flex-start; gap: 8px; color: var(--muted); }
+.checkin-needs li .icon { color: var(--danger); flex-shrink: 0; margin-top: 2px; }
+.checkin-needs li.ok { color: var(--text); }
+.checkin-needs li.ok .icon { color: var(--accent); }
+.checkin-sub { font-size: 13px; margin: 16px 0 6px; color: var(--muted); }
+.checkin-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.checkin-history li { display: grid; grid-template-columns: 70px 120px 1fr; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); }
