@@ -23,6 +23,8 @@ export const DEFAULT_STATE = {
       weighIn: { on: true, time: '08:00' },
       food: { on: true, time: '20:00' },
     },
+    // Goal journey (see journey.js): weight per level, your rewards, and claims.
+    journey: { step: null, rewards: {}, claimed: {} },
   },
   weights: [],       // { id, date, value }
   // workouts: { id, date, type, title, duration, notes, calories,
@@ -50,6 +52,11 @@ export function normalize(data) {
       reminders: {
         weighIn: { ...DEFAULT_STATE.profile.reminders.weighIn, ...(d.profile?.reminders?.weighIn || {}) },
         food: { ...DEFAULT_STATE.profile.reminders.food, ...(d.profile?.reminders?.food || {}) },
+      },
+      journey: {
+        step: d.profile?.journey?.step ?? null,
+        rewards: { ...(d.profile?.journey?.rewards || {}) },
+        claimed: { ...(d.profile?.journey?.claimed || {}) },
       },
     },
     weights: arr(d.weights),
@@ -92,6 +99,11 @@ export function convertUnits(to) {
   const p = state.profile;
   p.startWeight = w(p.startWeight);
   p.goalWeight = w(p.goalWeight);
+  // Level size: swap the standard sizes (2.5 lb <-> 1 kg, etc.), convert anything else.
+  if (p.journey.step) {
+    const swap = toMetric ? { 1: 0.5, 2.5: 1, 5: 2 } : { 0.5: 1, 1: 2.5, 2: 5 };
+    p.journey.step = swap[p.journey.step] ?? (Math.round(w(p.journey.step) * 10) / 10 || null);
+  }
   state.weights.forEach((x) => (x.value = w(x.value)));
   state.workouts.forEach((wo) => {
     wo.distance = dist(wo.distance);

@@ -18,7 +18,8 @@ A simple, private desktop app for tracking weight loss and workouts. Built with 
 - **Body metrics**: BMI with a visual scale, healthy weight range, resting burn (BMR), total daily burn (TDEE), a suggested calorie target for your chosen pace, and an estimated body-fat percentage
 - **Energy balance**: calories eaten vs. burned each day, and whether your logged deficit matches what the scale shows
 - **Macro split**: protein / carbs / fat percentages over the last week
-- **Progress**: insights, personal records, and achievements
+- **Goal journey (rewards)**: your path from starting weight to goal is split into levels (every 1, 2.5 or 5 lb, or any amount you like). A cartoon hot air balloon floats up a winding path in the sky as your weight moves toward your goal. Each level unlocks a reward you choose ("Pizza night", "New gym shirt"…) that you can claim. It works for bulking too.
+- **Progress**: insights and personal records
 - **Light and dark themes**, imperial or metric units, and JSON backup/restore
 
 ## How the estimates work
@@ -80,7 +81,8 @@ src/
   styles.css       Styling and light/dark themes
   js/app.js        Page rendering and event handling
   js/store.js      App data, saving, unit conversion
-  js/insights.js   Calculations: trends, projections, streaks, records, achievements
+  js/insights.js   Calculations: trends, projections, streaks, records
+  js/journey.js    Goal journey levels and rewards
   js/metrics.js    BMI, BMR/TDEE, calories burned, energy balance, macro split
   js/search.js     Search-as-you-type dropdown and ranking (with optional online results)
   js/online-foods.js  Turns Open Food Facts results into loggable foods

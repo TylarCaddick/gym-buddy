@@ -1,7 +1,7 @@
 {
   "name": "gym-buddy",
   "productName": "Gym Buddy",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A personal desktop app for tracking weight loss and workouts.",
   "main": "main.js",
   "scripts": {

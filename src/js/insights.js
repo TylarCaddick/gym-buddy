@@ -1,7 +1,6 @@
-// Calculations derived from your data: trends, projections, streaks, records, achievements.
+// Calculations derived from your data: trends, projections, streaks, records.
 import { state, units } from './store.js';
 import { todayISO, addDays, daysBetween, parseISO, toISO, weekStart, sum, DAY } from './utils.js';
-import { totalBurned } from './metrics.js';
 
 export const sortedWeights = () => [...state.weights].sort((a, b) => a.date.localeCompare(b.date));
 // Newest first; workouts on the same day keep the most recently logged on top.
@@ -176,30 +175,4 @@ export function recentFoods(limit = 8) {
     if (seen.size >= limit) break;
   }
   return [...seen.values()];
-}
-
-/* ---------- Achievements ---------- */
-export function achievements() {
-  const metric = units().weight === 'kg';
-  const lost = state.profile.startWeight != null && currentWeight() != null ? state.profile.startWeight - currentWeight() : 0;
-  const progress = goalProgress() ?? 0;
-  const nWorkouts = state.workouts.length;
-  const loss = metric ? [2, 5, 10, 20] : [5, 10, 25, 50];
-  const u = units().weight;
-  const list = [
-    ['first-weigh', 'First step', 'Log your first weigh-in', state.weights.length >= 1],
-    ['first-workout', 'Showed up', 'Log your first workout', nWorkouts >= 1],
-    ['workouts-10', 'Regular', 'Log 10 workouts', nWorkouts >= 10],
-    ['workouts-50', 'Gym rat', 'Log 50 workouts', nWorkouts >= 50],
-    ['workouts-100', 'Iron will', 'Log 100 workouts', nWorkouts >= 100],
-    ...loss.map((n, i) => [`lost-${i}`, `Down ${n}`, `Lose ${n} ${u}`, lost >= n]),
-    ['halfway', 'Halfway there', 'Reach 50% of your goal', progress >= 0.5],
-    ['goal', 'Goal crushed', 'Reach your goal weight', reachedGoal()],
-    ['streak-4', 'Consistent', 'Hit your workout goal 4 weeks in a row', weekStreak() >= 4],
-    ['meals-7', 'Mindful eater', 'Log food 7 days in a row', mealStreak() >= 7],
-    ['prs-5', 'Getting strong', 'Set records in 5 different exercises', personalRecords().length >= 5],
-    ['burn-5k', 'Calorie burner', 'Burn 5,000 kcal in workouts', totalBurned() >= 5000],
-    ['burn-25k', 'Furnace', 'Burn 25,000 kcal in workouts', totalBurned() >= 25000],
-  ];
-  return list.map(([id, title, desc, earned]) => ({ id, title, desc, earned }));
 }

@@ -10,6 +10,7 @@ import { EXERCISES, findExercise } from './data/exercises.js';
 import { FOODS } from './data/foods.js';
 import { GOALS } from './data/goal-foods.js';
 import { toFoods, isBarcode } from './online-foods.js';
+import { journey, reachedLevels, defaultReward, MAX_LEVELS } from './journey.js';
 
 let currentView = 'dashboard';
 let nutDate = todayISO();
@@ -31,15 +32,24 @@ function toast(msg, ico = 'check', action = null) {
   toast.timer = setTimeout(() => (t.hidden = true), action ? 6000 : 2400);
 }
 
-const earnedIds = () => new Set(I.achievements().filter((a) => a.earned).map((a) => a.id));
+// Levels reached as of the last save. Kept up to date on every save, so only
+// commit() (logging something) announces a level-up, not e.g. changing the level size.
+let knownLevels = new Set();
+let committing = false;
+const syncKnownLevels = () => { if (!committing) knownLevels = new Set(reachedLevels()); };
 
-// Save, re-render, and celebrate any newly unlocked achievements.
+// Save, re-render, and celebrate any goal-journey levels you just reached.
 async function commit(msg) {
-  const before = earnedIds();
-  await save();
-  const fresh = I.achievements().filter((a) => a.earned && !before.has(a.id));
-  if (fresh.length) toast(`Achievement unlocked: ${fresh.map((a) => a.title).join(', ')}`, 'trophy');
-  else if (msg) toast(msg);
+  committing = true;
+  try { await save(); } finally { committing = false; }
+  const j = journey();
+  const fresh = j.ready ? j.levels.filter((l) => l.reachedOn && !knownLevels.has(l.level)) : [];
+  knownLevels = new Set(reachedLevels());
+  if (fresh.length) {
+    const top = fresh[fresh.length - 1];
+    const what = top.final ? `You reached your goal of ${fmtNum(top.weight, 1)} ${units().weight}! 🎉` : `Level up! You hit ${fmtNum(top.weight, 1)} ${units().weight}.`;
+    toast(`${what} Reward unlocked: ${top.reward}`, 'trophy', { label: 'See it', run: () => showView('progress') });
+  } else if (msg) toast(msg);
 }
 
 // Delete an item, with a few seconds to undo instead of an "are you sure?" pop-up.
@@ -178,17 +188,7 @@ function renderDashboard() {
         <span class="burn-badge">${icon('flame', 13)} ${kcal(M.workoutCalories(w))} kcal</span></li>`).join('')
     : '<li class="muted">No workouts yet. Hit “+ Workout” to log one.</li>';
 
-  const ach = I.achievements();
-  const earned = ach.filter((a) => a.earned);
-  $('#ach-count').textContent = `${earned.length}/${ach.length} unlocked`;
-  $('#dash-achievements').innerHTML = [...earned.slice(-4), ...ach.filter((a) => !a.earned)].slice(0, 6).map(achCard).join('');
-}
-
-function achCard(a) {
-  return `<div class="ach ${a.earned ? 'earned' : ''}" title="${esc(a.desc)}">
-    <span class="ach-badge">${icon(a.earned ? 'trophy' : 'lock', 17)}</span>
-    <div><div class="ach-title">${esc(a.title)}</div><div class="ach-desc">${esc(a.desc)}</div></div>
-  </div>`;
+  renderDashJourney();
 }
 
 /* ================= Weight ================= */
@@ -797,11 +797,7 @@ function renderProgress() {
   renderBodyMetrics();
   renderEnergyBalance();
   renderMacroSplit();
-
-  const ach = I.achievements();
-  const earned = ach.filter((a) => a.earned).length;
-  $('#ach-summary').textContent = `${earned} of ${ach.length} unlocked`;
-  $('#ach-grid').innerHTML = [...ach.filter((a) => a.earned), ...ach.filter((a) => !a.earned)].map(achCard).join('');
+  renderJourney();
 }
 
 function renderBodyMetrics() {
@@ -1100,6 +1096,325 @@ async function savePlanForm() {
   fillPlanForm();
 }
 
+
+/* ================= Goal journey ================= */
+// A hot air balloon rises up a winding path in the sky, one level at a time.
+const SKY_W = 400, LEVEL_GAP = 120, SKY_TOP = 150, SKY_BOTTOM = 110;
+let lastBalloon = null;   // where the balloon was drawn last, so it can float up from there
+let selectedLevel = null; // level highlighted in the rewards list
+
+// The balloon, centered on its envelope; `id` keeps clip-path ids unique per drawing.
+function balloonSvg(id) {
+  const env = 'M0,-50 C30,-50 42,-28 36,-8 C31,6 16,12 10,16 L-10,16 C-16,12 -31,6 -36,-8 C-42,-28 -30,-50 0,-50 Z';
+  return `<g class="balloon-bob">
+    <clipPath id="env-${id}"><path d="${env}"/></clipPath>
+    <path d="${env}" fill="#ef4444"/>
+    <g clip-path="url(#env-${id})">
+      <ellipse cx="0" cy="-17" rx="25" ry="40" fill="#fde047"/>
+      <ellipse cx="0" cy="-17" rx="15" ry="40" fill="#ef4444"/>
+      <ellipse cx="0" cy="-17" rx="6" ry="40" fill="#fde047"/>
+      <ellipse cx="-20" cy="-32" rx="6" ry="11" fill="#fff" opacity=".35"/>
+    </g>
+    <path d="${env}" fill="none" stroke="#b91c1c" stroke-width="1.5"/>
+    <ellipse cx="-17" cy="-10" rx="4.5" ry="3" fill="#fb7185" opacity=".75"/>
+    <ellipse cx="17" cy="-10" rx="4.5" ry="3" fill="#fb7185" opacity=".75"/>
+    <circle cx="-9" cy="-19" r="3.6" fill="#1f2937"/><circle cx="-8" cy="-20.2" r="1.2" fill="#fff"/>
+    <circle cx="9" cy="-19" r="3.6" fill="#1f2937"/><circle cx="10" cy="-20.2" r="1.2" fill="#fff"/>
+    <path d="M-7,-9 Q0,-2 7,-9" fill="none" stroke="#1f2937" stroke-width="2.2" stroke-linecap="round"/>
+    <rect x="-11" y="14" width="22" height="4.5" rx="2" fill="#b91c1c"/>
+    <path d="M-9,18 L-7,29 M9,18 L7,29 M0,18 L0,29" stroke="#7c4a1e" stroke-width="1.4"/>
+    <circle cx="0" cy="26" r="4.2" fill="#fcd9b6"/><path d="M-4,24.5 Q0,20 4,24.5 Z" fill="#7c2d12"/>
+    <rect x="-10" y="28" width="20" height="13" rx="2.5" fill="#b7791f"/>
+    <path d="M-10,32.5 H10 M-10,36.5 H10 M-4,28 V41 M4,28 V41" stroke="#8a5a14" stroke-width="1"/>
+    <rect x="-11.5" y="27" width="23" height="3.6" rx="1.6" fill="#7c4a1e"/>
+  </g>`;
+}
+
+function cloudSvg(x, y, s = 1, o = 0.92) {
+  return `<g transform="translate(${x} ${y}) scale(${s})" opacity="${o}" fill="#fff">
+    <ellipse cx="0" cy="0" rx="26" ry="15"/><ellipse cx="-22" cy="6" rx="18" ry="12"/>
+    <ellipse cx="22" cy="5" rx="20" ry="13"/><ellipse cx="0" cy="9" rx="34" ry="9"/></g>`;
+}
+
+// Position of each stop: the launch pad (0) on the ground, then levels zig-zagging upward.
+function journeyPoints(n) {
+  const H = SKY_TOP + n * LEVEL_GAP + SKY_BOTTOM;
+  const pts = [];
+  for (let i = 0; i <= n; i++) pts.push({ x: i === 0 ? SKY_W / 2 : i % 2 ? 300 : 100, y: H - SKY_BOTTOM + 30 - i * LEVEL_GAP });
+  return { H, pts };
+}
+
+// Cubic curve between stops k and k+1 (leaves and arrives vertically, for a smooth winding path).
+const segCtrl = (a, b) => [a, { x: a.x, y: a.y - LEVEL_GAP / 2 }, { x: b.x, y: b.y + LEVEL_GAP / 2 }, b];
+function bezierAt([p0, p1, p2, p3], t) {
+  const u = 1 - t;
+  const f = (k) => u * u * u * p0[k] + 3 * u * u * t * p1[k] + 3 * u * t * t * p2[k] + t * t * t * p3[k];
+  return { x: f('x'), y: f('y') };
+}
+// The first part (0..t) of a curve, as its own curve (de Casteljau split).
+function bezierHead([p0, p1, p2, p3], t) {
+  const L = (a, b) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  const a = L(p0, p1), b = L(p1, p2), c = L(p2, p3), d = L(a, b), e = L(b, c), f = L(d, e);
+  return [p0, a, d, f];
+}
+const curveD = ([, c1, c2, b]) => `C${c1.x},${c1.y} ${c2.x},${c2.y} ${b.x},${b.y}`;
+
+// Where the balloon is: which stretch of path your current weight is on, and how far along.
+function balloonPlace(j, pts) {
+  const W = [j.start, ...j.levels.map((l) => l.weight)];
+  const n = j.levels.length;
+  let k = 0;
+  while (k < n && (j.current - W[k + 1]) * j.dir >= -1e-9) k++;
+  if (k >= n) return { k: n, t: 0, pos: pts[n] };
+  const t = Math.min(1, Math.max(0, (j.current - W[k]) / (W[k + 1] - W[k])));
+  return { k, t, pos: bezierAt(segCtrl(pts[k], pts[k + 1]), t) };
+}
+
+function journeySvg(j) {
+  const u = units().weight;
+  const n = j.levels.length;
+  const { H, pts } = journeyPoints(n);
+  const place = balloonPlace(j, pts);
+
+  const full = pts.slice(1).map((p, i) => curveD(segCtrl(pts[i], p))).join(' ');
+  let done = '';
+  for (let i = 0; i < place.k; i++) done += ' ' + curveD(segCtrl(pts[i], pts[i + 1]));
+  if (place.k < n && place.t > 0) done += ' ' + curveD(bezierHead(segCtrl(pts[place.k], pts[place.k + 1]), place.t));
+
+  let clouds = '';
+  for (let i = 0; i <= n; i++) {
+    const side = i % 2 ? 70 + ((i * 37) % 30) : 330 - ((i * 23) % 30);
+    clouds += cloudSvg(side, pts[i].y - LEVEL_GAP / 2 + ((i * 17) % 20) - 10, 0.75 + ((i * 13) % 5) / 10, 0.85);
+  }
+
+  const nodes = j.levels.map((l, i) => {
+    const p = pts[i + 1];
+    const next = j.next && j.next.level === l.level;
+    const state = l.claimedOn ? 'claimed' : l.reachedOn ? 'reached' : next ? 'next' : 'locked';
+    const r = l.final ? 25 : 20;
+    const inner = l.claimedOn
+      ? '<path d="M-7,0 L-2,5 L8,-6" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>'
+      : l.reachedOn
+        ? '<g fill="#fff"><rect x="-8" y="-3" width="16" height="11" rx="1.5"/><rect x="-9.5" y="-7" width="19" height="5" rx="1.5"/></g><path d="M0,-7 V8" stroke="#f59e0b" stroke-width="2.4"/><path d="M0,-7 C-6,-14 -10,-8 0,-7 C10,-8 6,-14 0,-7" fill="none" stroke="#fff" stroke-width="2"/>'
+        : `<text y="5" text-anchor="middle" class="node-num">${l.final ? '★' : l.level}</text>`;
+    const left = p.x > SKY_W / 2; // label goes toward the middle of the sky
+    const reward = l.reward.length > 26 ? l.reward.slice(0, 25) + '…' : l.reward;
+    const line1 = `${l.final ? 'GOAL · ' : ''}${fmtNum(l.weight, 1)} ${u}`;
+    const w = Math.max(line1.length * 7, reward.length * 5.7) + 16;
+    const lx = left ? p.x - r - 10 - w : p.x + r + 10;
+    const flag = l.final ? `<path d="M${p.x},${p.y - r} V${p.y - r - 34}" stroke="#78350f" stroke-width="2.5"/><path d="M${p.x},${p.y - r - 34} L${p.x + 26},${p.y - r - 27} L${p.x},${p.y - r - 20} Z" fill="#f59e0b"/>` : '';
+    return `<g class="node ${state}${selectedLevel === l.level ? ' selected' : ''}" data-level="${l.level}">
+      ${flag}
+      ${state === 'reached' ? `<circle class="pulse" cx="${p.x}" cy="${p.y}" r="${r + 6}"/>` : ''}
+      <circle class="node-dot" cx="${p.x}" cy="${p.y}" r="${r}"/>
+      <g transform="translate(${p.x} ${p.y})">${inner}</g>
+      <g class="node-label"><rect x="${lx}" y="${p.y - 20}" width="${w}" height="40" rx="10"/>
+        <text x="${lx + 9}" y="${p.y - 4}" class="label-w">${esc(line1)}</text>
+        <text x="${lx + 9}" y="${p.y + 12}" class="label-r">${esc(reward)}</text></g>
+    </g>`;
+  }).join('');
+
+  const g = pts[0];
+  return { place, H, svg: `<svg viewBox="0 0 ${SKY_W} ${H}" class="journey-svg" role="img" aria-label="Goal journey: level ${j.reachedCount} of ${n}">
+    <defs>
+      <linearGradient id="jsky" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#3b6fd8"/><stop offset=".45" stop-color="#7fb6f5"/><stop offset="1" stop-color="#d9eeff"/>
+      </linearGradient>
+      <radialGradient id="jsun"><stop offset=".55" stop-color="#fde68a"/><stop offset="1" stop-color="#fde68a" stop-opacity="0"/></radialGradient>
+    </defs>
+    <rect width="${SKY_W}" height="${H}" fill="url(#jsky)"/>
+    <circle cx="336" cy="62" r="48" fill="url(#jsun)"/><circle cx="336" cy="62" r="24" fill="#fcd34d"/>
+    ${clouds}
+    <path d="M0,${H - 58} Q100,${H - 92} 200,${H - 70} T400,${H - 66} V${H} H0 Z" fill="#4ade80"/>
+    <path d="M0,${H - 30} Q120,${H - 58} 240,${H - 36} T400,${H - 40} V${H} H0 Z" fill="#22c55e"/>
+    <path d="M${g.x},${g.y} ${full}" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="14" stroke-linecap="round"/>
+    <path d="M${g.x},${g.y} ${full}" fill="none" stroke="#fff" stroke-width="3" stroke-dasharray="2 9" stroke-linecap="round"/>
+    ${done ? `<path d="M${g.x},${g.y}${done}" fill="none" stroke="#fbbf24" stroke-width="7" stroke-linecap="round"/>` : ''}
+    <rect x="${g.x - 34}" y="${g.y + 4}" width="68" height="9" rx="4" fill="#92400e"/>
+    <text x="${g.x}" y="${g.y + 32}" text-anchor="middle" class="start-label">Start · ${fmtNum(j.start, 1)} ${u}</text>
+    ${nodes}
+    <g class="balloon-pos"><g transform="translate(0 -50) scale(1.05)">${balloonSvg('main')}</g></g>
+  </svg>` };
+}
+
+function renderJourney() {
+  const el = $('#journey');
+  const j = journey();
+  const u = units().weight;
+  if (!j.ready) {
+    $('#journey-summary').textContent = '';
+    el.innerHTML = `<div class="setup-hint">${icon('target', 20)}<div>${j.same
+      ? 'Your starting weight and goal weight are the same. Set a new goal in My Plan to start a journey.'
+      : `Set your ${j.missing.join(' and ')} in My Plan, and a hot air balloon will float up a path toward your goal, with a reward at every level.`}
+      <button class="link-btn" data-goto="plan">Open My Plan</button></div></div>`;
+    return bindGoto(el);
+  }
+  const n = j.levels.length;
+  $('#journey-summary').textContent = `Level ${j.reachedCount} of ${n}`;
+  const { svg, place } = journeySvg(j);
+  const stepVal = Math.round(j.step * 100) / 100;
+  const quick = (u === 'kg' ? [0.5, 1, 2] : [1, 2.5, 5]);
+  const status = (l) => l.claimedOn
+    ? `<span class="claimed-chip" title="Claimed ${fmtShort(l.claimedOn)}">${icon('check', 13)} Claimed</span>`
+    : l.reachedOn ? `<button type="button" class="btn primary sm" data-claim="${l.level}">Claim</button>`
+      : `<span class="locked-chip">${icon('lock', 13)}</span>`;
+  el.innerHTML = `<div class="journey-layout">
+    <div class="journey-sky" id="journey-sky">${svg}</div>
+    <div class="journey-side">
+      <div class="journey-top">
+        <div class="journey-level">Level <b>${j.reachedCount}</b><span> of ${n}</span></div>
+        <span class="mode-badge ${j.dir < 0 ? 'cut' : 'bulk'}">${j.dir < 0 ? 'Cutting' : 'Bulking'} ${fmtNum(j.start, 1)} → ${fmtNum(j.goal, 1)} ${u}</span>
+      </div>
+      <div class="journey-bar"><span data-w="${(j.progress * 100).toFixed(1)}%"></span></div>
+      <p class="journey-next">${j.done
+        ? `<b>You reached your goal!</b> Every reward on the path is yours. Enjoy the big one. 🎉`
+        : `Next stop: <b>${fmtNum(j.next.weight, 1)} ${u}</b>, ${fmtNum(round1(j.toNext), 1)} ${u} to go.<br>Reward waiting: <b>${esc(j.next.reward)}</b>`}</p>
+      ${j.toClaim.length ? `<div class="claim-callout">🎁 You have <b>${j.toClaim.length}</b> reward${j.toClaim.length > 1 ? 's' : ''} ready to claim. You earned ${j.toClaim.length > 1 ? 'them' : 'it'}!</div>` : ''}
+      <div class="journey-step">
+        <span class="field-label">Level up every</span>
+        <div class="segmented">${quick.map((q) => `<button type="button" data-step-quick="${q}" class="${Math.abs(q - stepVal) < 1e-9 ? 'active' : ''}">${q} ${u}</button>`).join('')}</div>
+        <label class="inline-num"><input type="number" id="journey-step" min="0.1" step="any" value="${stepVal}" aria-label="Weight per level"/> ${u}</label>
+      </div>
+      ${j.capped ? `<p class="muted small">That would be more than ${MAX_LEVELS} levels, so each level is ${fmtNum(stepVal, 2)} ${u} for now.</p>` : ''}
+      <h3 class="reward-head">Your rewards <span class="muted small">Click a reward to change it</span></h3>
+      <div class="reward-list">
+        ${j.levels.map((l) => `<div class="reward-row ${l.claimedOn ? 'claimed' : l.reachedOn ? 'reached' : 'locked'}${selectedLevel === l.level ? ' selected' : ''}" data-row="${l.level}">
+          <span class="reward-num">${l.final ? '★' : l.level}</span>
+          <div class="grow">
+            <div class="reward-weight">${fmtNum(l.weight, 1)} ${u}${l.final ? ' · goal' : ''}${l.reachedOn ? ` <span class="muted">· reached ${fmtShort(l.reachedOn)}</span>` : ''}</div>
+            <input type="text" class="reward-input" data-reward="${l.level}" value="${esc(l.reward)}" maxlength="60" aria-label="Reward for level ${l.level}"/>
+          </div>
+          ${status(l)}
+        </div>`).join('')}
+      </div>
+      <button type="button" class="link-btn small" data-restart>Start a new journey from my current weight</button>
+    </div>
+  </div>`;
+  $$('[data-w]', el).forEach((b) => (b.style.width = b.dataset.w));
+
+  // Float the balloon from where it was last drawn (the launch pad on first view) up to where you are now.
+  const sky = $('#journey-sky');
+  const balloon = $('.balloon-pos', el);
+  const { pts } = journeyPoints(n);
+  // Hover a little toward the outside of the sky so the balloon doesn't cover the reward labels.
+  const drift = (p) => ({ x: Math.min(SKY_W - 42, Math.max(42, p.x + (p.x - SKY_W / 2) * 0.7)), y: p.y });
+  const to = drift(place.pos);
+  const from = lastBalloon && lastBalloon.n === n ? lastBalloon : drift(pts[0]);
+  const moved = !lastBalloon || lastBalloon.n !== n || Math.abs(lastBalloon.x - to.x) + Math.abs(lastBalloon.y - to.y) > 0.5;
+  balloon.style.transform = `translate(${from.x}px, ${from.y}px)`;
+  requestAnimationFrame(() => requestAnimationFrame(() => { balloon.style.transform = `translate(${to.x}px, ${to.y}px)`; }));
+  if (moved) {
+    const scale = sky.clientWidth / SKY_W;
+    sky.scrollTop = Math.max(0, from.y * scale - sky.clientHeight * 0.55);
+    setTimeout(() => sky.scrollTo({ top: Math.max(0, to.y * scale - sky.clientHeight * 0.55), behavior: 'smooth' }), 250);
+  } else if (renderJourney.scroll != null) sky.scrollTop = renderJourney.scroll;
+  sky.addEventListener('scroll', () => (renderJourney.scroll = sky.scrollTop));
+  lastBalloon = { x: to.x, y: to.y, n };
+}
+
+function renderDashJourney() {
+  const el = $('#dash-journey');
+  const j = journey();
+  const u = units().weight;
+  if (!j.ready) {
+    el.innerHTML = `<p class="muted">Set a goal weight in <button class="link-btn" data-goto="plan">My Plan</button> to start your balloon journey, with a reward at every level.</p>`;
+    return bindGoto(el);
+  }
+  const n = j.levels.length;
+  el.innerHTML = `<div class="dash-journey">
+      <svg viewBox="-46 -58 92 104" class="mini-balloon" aria-hidden="true">${balloonSvg('dash')}</svg>
+      <div class="grow">
+        <div class="dj-level">Level <b>${j.reachedCount}</b> of ${n}</div>
+        <div class="journey-bar"><span data-w="${(j.progress * 100).toFixed(1)}%"></span></div>
+        <div class="muted small">${j.done ? 'Goal reached! 🎉' : `Next: ${fmtNum(j.next.weight, 1)} ${u} (${fmtNum(round1(j.toNext), 1)} ${u} to go) · ${esc(j.next.reward)}`}</div>
+      </div>
+    </div>
+    ${j.toClaim.length ? `<button class="btn primary sm claim-dash" data-goto="progress">🎁 Claim ${j.toClaim.length} reward${j.toClaim.length > 1 ? 's' : ''}</button>` : ''}`;
+  $$('[data-w]', el).forEach((b) => (b.style.width = b.dataset.w));
+  bindGoto(el);
+}
+
+// A little burst of confetti from an element.
+function confetti(fromEl) {
+  const r = fromEl.getBoundingClientRect();
+  const colors = ['#fbbf24', '#34d399', '#60a5fa', '#f472b6', '#a78bfa', '#ef4444'];
+  for (let i = 0; i < 36; i++) {
+    const c = document.createElement('span');
+    c.className = 'confetti';
+    c.style.left = `${r.left + r.width / 2}px`;
+    c.style.top = `${r.top + r.height / 2}px`;
+    c.style.background = colors[i % colors.length];
+    const a = (Math.PI * 2 * i) / 36, d = 60 + Math.random() * 90;
+    c.style.setProperty('--dx', `${Math.cos(a) * d}px`);
+    c.style.setProperty('--dy', `${Math.sin(a) * d - 40}px`);
+    c.style.setProperty('--rot', `${Math.random() * 720 - 360}deg`);
+    document.body.appendChild(c);
+    setTimeout(() => c.remove(), 1300);
+  }
+}
+
+function selectJourneyLevel(level) {
+  selectedLevel = level;
+  $$('#journey .reward-row').forEach((r) => r.classList.toggle('selected', +r.dataset.row === level));
+  $$('#journey .node').forEach((n) => n.classList.toggle('selected', +n.dataset.level === level));
+  const row = $(`#journey .reward-row[data-row="${level}"]`);
+  row?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  $('.reward-input', row)?.focus();
+}
+
+function wireJourney() {
+  const root = $('#journey');
+  root.addEventListener('click', async (e) => {
+    const node = e.target.closest('.node');
+    if (node) return selectJourneyLevel(+node.dataset.level);
+    const q = e.target.closest('[data-step-quick]')?.dataset.stepQuick;
+    if (q) { state.profile.journey.step = +q; await save(); return; }
+    const claim = e.target.closest('[data-claim]');
+    if (claim) {
+      const level = +claim.dataset.claim;
+      const l = journey().levels.find((x) => x.level === level);
+      confetti(claim);
+      state.profile.journey.claimed[level] = todayISO();
+      await save();
+      toast(`Enjoy it: ${l.reward}. You earned it! 🎉`, 'trophy', {
+        label: 'Undo', run: async () => { delete state.profile.journey.claimed[level]; await save(); },
+      });
+      return;
+    }
+    if (e.target.closest('[data-restart]')) {
+      const cur = I.currentWeight();
+      if (cur == null) return toast('Log a weigh-in first', 'x');
+      const before = { start: state.profile.startWeight, claimed: { ...state.profile.journey.claimed } };
+      state.profile.startWeight = cur;
+      state.profile.journey.claimed = {};
+      lastBalloon = null;
+      await save();
+      toast(`New journey started from ${fmtNum(cur, 1)} ${units().weight}`, 'check', {
+        label: 'Undo', run: async () => { state.profile.startWeight = before.start; state.profile.journey.claimed = before.claimed; lastBalloon = null; await save(); },
+      });
+    }
+  });
+  root.addEventListener('change', async (e) => {
+    if (e.target.id === 'journey-step') {
+      const v = num(e.target.value);
+      state.profile.journey.step = v && v > 0 ? v : null;
+      lastBalloon = null;
+      await save();
+      return;
+    }
+    const level = e.target.dataset.reward;
+    if (level) {
+      const n = journey().levels.length;
+      const v = e.target.value.trim();
+      if (!v || v === defaultReward(+level, n)) delete state.profile.journey.rewards[level];
+      else state.profile.journey.rewards[level] = v;
+      await save();
+      toast('Reward saved');
+    }
+  });
+  root.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.reward-input, #journey-step')) e.target.blur(); });
+}
+
 /* ================= Events ================= */
 function wireEvents() {
   $$('.nav-btn').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
@@ -1111,6 +1426,8 @@ function wireEvents() {
     state.profile.theme = state.profile.theme === 'light' ? 'dark' : 'light';
     await save();
   });
+
+  wireJourney();
 
   // ----- My Plan
   $('#plan-form').addEventListener('submit', async (e) => { e.preventDefault(); await savePlanForm(); });
@@ -1376,6 +1693,8 @@ async function init() {
   $('#weight-date').value = todayISO();
   wireEvents();
   resetWorkoutForm();
+  knownLevels = new Set(reachedLevels());
+  onChange(syncKnownLevels);
   onChange(renderAll);
   renderAll();
 }

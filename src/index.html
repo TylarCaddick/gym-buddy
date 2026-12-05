@@ -81,8 +81,8 @@
           <ul id="recent-workouts" class="simple-list"></ul>
         </div>
         <div class="card">
-          <div class="card-head"><h2>Achievements</h2><button class="link-btn" data-goto="progress" id="ach-count">View all</button></div>
-          <div id="dash-achievements" class="ach-row"></div>
+          <div class="card-head"><h2>Goal journey</h2><button class="link-btn" data-goto="progress">View journey</button></div>
+          <div id="dash-journey"></div>
         </div>
       </div>
     </section>
@@ -262,7 +262,12 @@
     </section>
 
     <section id="view-progress" class="view">
-      <header class="view-head"><div><h1>Progress</h1><p class="muted">Insights, body metrics, energy balance, and achievements.</p></div></header>
+      <header class="view-head"><div><h1>Progress</h1><p class="muted">Your goal journey, insights, body metrics and energy balance.</p></div></header>
+
+      <div class="card journey-card">
+        <div class="card-head"><h2><i data-icon="trophy" data-size="16"></i> Goal journey</h2><span class="muted" id="journey-summary"></span></div>
+        <div id="journey"></div>
+      </div>
 
       <div class="insights" id="insights"></div>
 
@@ -282,10 +287,6 @@
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-head"><h2><i data-icon="trophy" data-size="16"></i> Achievements</h2><span class="muted" id="ach-summary"></span></div>
-        <div class="ach-grid" id="ach-grid"></div>
-      </div>
     </section>
 
     <!-- ================= SETTINGS ================= -->
