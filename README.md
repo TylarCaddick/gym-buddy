@@ -4,11 +4,13 @@ A simple, private desktop app for tracking weight loss and workouts. Built with 
 
 ## Features
 
-- **Dashboard**: current weight, total lost, distance to goal, a goal progress bar, workouts this week, and a weekly streak
-- **Weight log**: daily weigh-ins with a trend chart and goal line
-- **Workout log**: strength (exercises, sets, reps, weight), cardio (time, distance) or other
-- **Personal records**: your best lift for every exercise, calculated automatically
-- **Units**: pounds/miles or kilograms/kilometers, with your existing data converted when you switch
+- **Dashboard**: current weight with 7-day average, total lost, weekly rate, projected goal date, goal progress bar, today's calorie/protein/workout rings, recent workouts, and achievements
+- **Weight**: daily weigh-ins with an interactive trend chart (hover for details), a 7-day moving average line, goal line, and 30d/90d/1y/All ranges
+- **Workouts**: strength (exercises, sets, reps, weight), cardio (time, distance) or other. Shows what you lifted *last time* for each exercise and flags new personal records.
+- **Nutrition**: log meals with calories and protein, set daily targets, quick-add recent foods, browse past days, and see a 14-day calorie chart
+- **Progress**: insights (weekly rate with healthy-range advice, projected goal date, 7-day averages), body measurements with change over time, and 15 achievements to unlock
+- **Light and dark themes**
+- **Units**: imperial (lb, mi, in) or metric (kg, km, cm), with existing data converted when you switch
 - **Backup**: export and import all of your data as a JSON file
 
 ## Getting started
@@ -35,12 +37,17 @@ In a single file, `gym-data.json`, in your system's app-data folder:
 ## Project layout
 
 ```
-main.js        Electron main process: window and reading/writing the data file
-preload.js     Safe bridge that exposes load/save/export/import to the page
+main.js            Electron main process: window and reading/writing the data file
+preload.js         Safe bridge that exposes load/save/export/import to the page
 src/
-  index.html   App layout
-  styles.css   Styling
-  app.js       All app logic: state, rendering, charts, forms
+  index.html       App layout (all pages)
+  styles.css       Styling and light/dark themes
+  js/app.js        Page rendering and event handling
+  js/store.js      App data, saving, unit conversion
+  js/insights.js   Calculations: trends, projections, streaks, records, achievements
+  js/charts.js     Canvas line/bar charts with hover tooltips, progress rings
+  js/icons.js      Inline SVG icons
+  js/utils.js      Date, number and DOM helpers
 ```
 
 ## Contributing
@@ -51,7 +58,7 @@ Ideas, bug reports and pull requests are welcome.
 2. Make your change and test it with `npm start`
 3. Open a pull request describing what you changed
 
-Some ideas for next features: workout templates/routines, body measurements, calorie and protein tracking, rest timer, and packaged installers.
+Some ideas for next features: workout templates/routines, a rest timer, a food database, progress photos, and packaged installers.
 
 ## License
 
